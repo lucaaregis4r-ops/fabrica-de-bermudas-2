@@ -1,12 +1,10 @@
 # Fábrica de Bermudas 2.0
 
-Aplicação local de criação e animação 2D de vídeos verticais (Shorts / Reels / TikTok) com roteiro em português, atuação controlada por código do personagem **Saruê**, síntese de voz, sincronização labial, legendas e renderização via Remotion e FFmpeg.
-
-O projeto foi projetado e otimizado para execução local em hardware modesto (Dell Inspiron 5458, Linux Mint, 8 GB de RAM, HD convencional), sem dependência de aceleração gráfica (GPU) para síntese visual.
+Aplicação local para criar vídeos verticais em 2D (Shorts, Reels e TikTok), com roteiro em português, personagem **Saruê**, voz sintetizada, sincronização labial, legendas e renderização com Remotion e FFmpeg. Foi testada em Linux Mint no Dell Inspiron 5458, com 8 GB de RAM e sem GPU para síntese visual.
 
 ---
 
-## 🛠️ Tecnologias e Versões Efetivamente Testadas
+## Tecnologias testadas
 
 - **Sistema Operacional:** Linux Mint (Linux x86_64)
 - **Node.js:** `v22.23.2` (registrado em `.nvmrc`)
@@ -25,7 +23,7 @@ O projeto foi projetado e otimizado para execução local em hardware modesto (D
 
 ---
 
-## 🚀 Como Instalar e Rodar
+## Instalar e executar
 
 ### 1. Pré-requisitos do Sistema
 Caso não tenha o FFmpeg instalado:
@@ -93,7 +91,7 @@ npm run typecheck # Validação estrita do compilador TypeScript
 
 ---
 
-## 📋 Resultados da Entrega do Sprint 1 (Fundação & Diagnóstico)
+## Sprint 1 — Fundação e diagnóstico
 - [x] Repositório Git, lockfile e `.nvmrc` configurados.
 - [x] API Express em loopback com `GET /api/health` e `GET /api/doctor`.
 - [x] Vínculo e resolução segura de chaves do `config.toml` legado sem vazamento de dados.
@@ -101,7 +99,7 @@ npm run typecheck # Validação estrita do compilador TypeScript
 
 ---
 
-## 🎭 Resultados da Entrega do Sprint 2 (Rig e Piloto Manual do Saruê)
+## Sprint 2 — Rig e piloto manual do Saruê
 - [x] Rig Procedural SVG do Saruê (`src/video/characters/SarueRig.tsx`) com articulação suave.
 - [x] Catálogo de Ações e Objetos de Cena (`idle`, `blink`, `raise_brow`, `pick_up_phone`, `show_prop`, `timer`, etc.).
 - [x] Enquadramentos de Câmera (`medium` e `close`).
@@ -109,9 +107,7 @@ npm run typecheck # Validação estrita do compilador TypeScript
 
 ---
 
-## 🎙️ Resultados da Entrega do Sprint 3 (Voz, Boca e Legendas)
-
-Todos os critérios de aceitação do Sprint 3 foram atendidos:
+## Sprint 3 — Voz, sincronização labial e legendas
 
 1. **Síntese de Voz Neural PT-BR com Piper:**
    - Modelo neural local `pt_BR-faber-medium.onnx` integrado via `uvx --from piper-tts piper` em [`src/server/voice.ts`](file:///home/lucasregis/%C3%81rea%20de%20trabalho/Projetos/Backup/Fabrica%20de%20bermudas%202.0/src/server/voice.ts).
@@ -132,9 +128,7 @@ Todos os critérios de aceitação do Sprint 3 foram atendidos:
 
 ---
 
-## 🎬 Resultados da Entrega do Sprint 4 (Direção Automática & Trabalho Retomável)
-
-Todos os critérios de aceitação do Sprint 4 foram atendidos:
+## Sprint 4 — Direção automática e retomada de jobs
 
 1. **Catálogo de Rig e Cenários Expandido:**
    - **Novas Ações:** `tired` (expressão de cansaço), `store_phone` (guardar o celular), `relax` (relaxar ombros e respirar) e `look_desk` (olhar para a mesa).
@@ -160,9 +154,7 @@ Todos os critérios de aceitação do Sprint 4 foram atendidos:
 
 ---
 
-## 🏆 Resultados da Entrega do Sprint 5 (Estúdio e Short Completo)
-
-Todos os critérios de aceitação do Sprint 5 foram atendidos:
+## Sprint 5 — Estúdio e episódio completo
 
 1. **API REST Completa de Projetos e Estúdio (`src/server/index.ts`):**
    - `GET /api/projects`: listagem estruturada de todos os projetos em `storage/projects/`.
