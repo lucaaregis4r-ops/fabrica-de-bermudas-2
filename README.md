@@ -110,7 +110,7 @@ npm run typecheck # Validação estrita do compilador TypeScript
 ## Sprint 3 — Voz, sincronização labial e legendas
 
 1. **Síntese de Voz Neural PT-BR com Piper:**
-   - Modelo neural local `pt_BR-faber-medium.onnx` integrado via `uvx --from piper-tts piper` em [`src/server/voice.ts`](file:///home/lucasregis/%C3%81rea%20de%20trabalho/Projetos/Backup/Fabrica%20de%20bermudas%202.0/src/server/voice.ts).
+   - Modelo neural local `pt_BR-faber-medium.onnx` integrado via `uvx --from piper-tts piper` em [`src/server/voice.ts`](src/server/voice.ts).
    - Execução 100% offline em CPU no hardware Dell sem engasgos ou necessidade de GPU.
    - Cache de áudio automático indexado por hash SHA-256 do texto para evitar re-síntese de sentenças inalteradas.
 
@@ -134,9 +134,9 @@ npm run typecheck # Validação estrita do compilador TypeScript
    - **Novas Ações:** `tired` (expressão de cansaço), `store_phone` (guardar o celular), `relax` (relaxar ombros e respirar) e `look_desk` (olhar para a mesa).
    - **Novo Prop:** `notebook` (caderno aberto com três marcas simples desenhadas procedurais).
    - **Novos Cenários (Sets):** `living_room_sofa` (sala aconchegante com sofá estofado) e `sports_court` (detalhe de quadra com demarcações estilizadas).
-   - Cadastrados em [`assets/characters/sarue/rig.json`](file:///home/lucasregis/%C3%81rea%20de%20trabalho/Projetos/Backup/Fabrica%20de%20bermudas%202.0/assets/characters/sarue/rig.json) e renderizados em [`src/video/characters/SarueRig.tsx`](file:///home/lucasregis/%C3%81rea%20de%20trabalho/Projetos/Backup/Fabrica%20de%20bermudas%202.0/src/video/characters/SarueRig.tsx) e [`src/video/Scene.tsx`](file:///home/lucasregis/%C3%81rea%20de%20trabalho/Projetos/Backup/Fabrica%20de%20bermudas%202.0/src/video/Scene.tsx).
+   - Cadastrados em [`assets/characters/sarue/rig.json`](assets/characters/sarue/rig.json) e renderizados em [`src/video/characters/SarueRig.tsx`](src/video/characters/SarueRig.tsx) e [`src/video/Scene.tsx`](src/video/Scene.tsx).
 
-2. **Diretor Automático Declarativo ([`src/server/director.ts`](file:///home/lucasregis/%C3%81rea%20de%20trabalho/Projetos/Backup/Fabrica%20de%20bermudas%202.0/src/server/director.ts)):**
+2. **Diretor Automático Declarativo ([`src/server/director.ts`](src/server/director.ts)):**
    - Função `planScenes(script, rig, options)` mapeia texto cru diretamente em planos e cortes (shots) validados contra o catálogo do Rig.
    - Preservação estrita da literalidade do texto aprovado (`startChar` e `endChar`), respeitando acentos e emojis.
    - Conexão nativa com a API Gemini usando credenciais seguras do `config.toml` legado sem vazamento.
@@ -144,7 +144,7 @@ npm run typecheck # Validação estrita do compilador TypeScript
    - Até 1 tentativa de reparo automático caso a resposta não atenda ao schema Zod.
    - Storyboard local determinístico inteligente integrado para execução rápida sem consumo de cota ou sem internet (`provider: 'mock'`).
 
-3. **Esteira de Jobs e Projetos Retomáveis ([`src/server/jobs.ts`](file:///home/lucasregis/%C3%81rea%20de%20trabalho/Projetos/Backup/Fabrica%20de%20bermudas%202.0/src/server/jobs.ts)):**
+3. **Esteira de Jobs e Projetos Retomáveis ([`src/server/jobs.ts`](src/server/jobs.ts)):**
    - Persistência estruturada em `storage/projects/<projectId>/` com `meta.json`, `script.txt`, `plan.json`, `timeline.json` e `subtitles.srt`.
    - **Retomada de Interrupções:** Se interrompido após o planejamento, retoma diretamente na síntese de voz sem refazer o plano.
    - **Cache de Voz Preservado:** Alterações manuais ou ajustes visuais de gestos reaproveitam o áudio já sintetizado sem re-síntese de voz.
@@ -165,18 +165,18 @@ npm run typecheck # Validação estrita do compilador TypeScript
    - `POST /api/projects/:id/approve`: aprovação formal da revisão exibida.
    - `POST /api/projects/:id/render`: renderização do vídeo final vertical 9:16 com Remotion.
 
-2. **Remotion Composition Sequencial de Episódio ([`src/video/EpisodeDemo.tsx`](file:///home/lucasregis/%C3%81rea%20de%20trabalho/Projetos/Backup/Fabrica%20de%20bermudas%202.0/src/video/EpisodeDemo.tsx)):**
-   - Composição `EpisodeDemo` registrada em [`src/video/Root.tsx`](file:///home/lucasregis/%C3%81rea%20de%20trabalho/Projetos/Backup/Fabrica%20de%20bermudas%202.0/src/video/Root.tsx).
+2. **Remotion Composition Sequencial de Episódio ([`src/video/EpisodeDemo.tsx`](src/video/EpisodeDemo.tsx)):**
+   - Composição `EpisodeDemo` registrada em [`src/video/Root.tsx`](src/video/Root.tsx).
    - Encadeamento contínuo das 8 cenas utilizando `<Sequence>` do Remotion com cálculo dinâmico de duração total via `calculateMetadata`.
    - Preservação rigorosa das margens editoriais (40 px laterais, 167 px topo, 233 px base) e legendas sincronizadas.
 
 3. **Demonstração do Episódio Oficial de 8 Cenas (`npm run demo:episode`):**
-   - Execução do roteiro oficial *"Quando foi que descansar virou atraso?"* ([`tests/fixtures/episode.txt`](file:///home/lucasregis/%C3%81rea%20de%20trabalho/Projetos/Backup/Fabrica%20de%20bermudas%202.0/tests/fixtures/episode.txt)).
+   - Execução do roteiro oficial *"Quando foi que descansar virou atraso?"* ([`tests/fixtures/episode.txt`](tests/fixtures/episode.txt)).
    - Planejamento automático pelo diretor com variação expressiva de gestos (`tired`, `look_desk`, `pick_up_phone`, `show_prop`, `point`, `store_phone`, `relax`).
    - Síntese neural de voz em português brasileiro para as 8 cenas via Piper.
    - Exportação completa em `storage/diagnostics/episode_demo.mp4` e `storage/diagnostics/episode_demo.srt`.
 
-4. **Interface Web do Estúdio de Criação ([`src/web/App.tsx`](file:///home/lucasregis/%C3%81rea%20de%20trabalho/Projetos/Backup/Fabrica%20de%20bermudas%202.0/src/web/App.tsx)):**
+4. **Interface Web do Estúdio de Criação ([`src/web/App.tsx`](src/web/App.tsx)):**
    - Editor de roteiro com contagem de cenas por parágrafo.
    - Painel de revisão por cena com edição de ações visuais.
    - Player vertical 9:16 com alternância entre episódio completo, piloto e diagnóstico.
