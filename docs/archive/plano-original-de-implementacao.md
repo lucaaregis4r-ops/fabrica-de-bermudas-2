@@ -1,4 +1,7 @@
-# Fábrica de Bermudas 2.0 — Plano de implementação para o Antigravity
+# Plano original de implementação — Fábrica de Bermudas 2.0
+
+> Arquivo histórico: este plano antecede a conclusão das cinco sprints. As instruções abaixo registram o escopo inicial e não substituem o README nem o código atual.
+
 
 **Ponto de partida** — Pasta vazia chamada `fábrica de bermudas 2.0`, aberta como workspace no Antigravity. Criar o projeto e o Git nessa pasta. O pacote npm usa o identificador `fabrica-de-bermudas-2`. A fábrica anterior serve de referência editorial e fornece as credenciais locais dos provedores compatíveis. A aplicação e o histórico Git da 2.0 começam na pasta nova.
 
@@ -37,7 +40,7 @@ Referências do formato legado. [Configuração de exemplo](https://github.com/l
 
 **Segunda rodada** — Segundo personagem, múltiplas vozes por episódio, sincronização fonética avançada, 1080p, lote e publicação automática aprovada ficam fora dos cinco sprints. Nenhum deles é dependência para produzir o primeiro Short.
 
-Referências de produto. [Ficha do Saruê](https://chatgpt.com/library?file_id=libfile_233c5f6e8c14819199f4d8e4fc80548c&account_id=personal) e [plano da fábrica editorial](https://chatgpt.com/library?file_id=libfile_2b01eda4840c8191b58ebbf97ffce7f6&account_id=personal).
+Referências de produto: ficha do Saruê e plano da fábrica editorial. Os links privados usados durante o planejamento foram removidos deste arquivo histórico.
 
 ## 2. Fluxo e contratos
 

@@ -15,7 +15,7 @@ O projeto é voltado para execução local em hardware modesto (Dell Inspiron 54
    - O vínculo com a fábrica antiga só registra o caminho do arquivo em `storage/local-settings.json`.
 
 2. **Caminhos com Espaços e Acentos:**
-   - A pasta do projeto contém espaços e caracteres acentuados (`Área de trabalho/Projetos/Backup/Fabrica de bermudas 2.0`).
+   - O projeto pode estar em um caminho com espaços e caracteres acentuados; cite os caminhos com cuidado e invoque processos externos por argumentos separados.
    - Todos os processos externos (`ffmpeg`, `ffprobe`, etc.) devem ser invocados com arrays de argumentos explícitos (`execFile` ou `execFileSync`), nunca concatenados diretamente em strings de shell sem tratamento.
 
 3. **Renderização de Vídeo e Remotion:**

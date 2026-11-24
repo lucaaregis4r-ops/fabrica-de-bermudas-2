@@ -1,192 +1,77 @@
 # Fábrica de Bermudas 2.0
 
-Aplicação local para criar vídeos verticais em 2D (Shorts, Reels e TikTok), com roteiro em português, personagem **Saruê**, voz sintetizada, sincronização labial, legendas e renderização com Remotion e FFmpeg. Foi testada em Linux Mint no Dell Inspiron 5458, com 8 GB de RAM e sem GPU para síntese visual.
+Estúdio local para produzir vídeos verticais com o Saruê. Da escrita do roteiro à exportação, o projeto reúne direção por cena, voz em português, legendas e animação 2D.
 
----
+## Fluxo de produção
 
-## Tecnologias testadas
-
-- **Sistema Operacional:** Linux Mint (Linux x86_64)
-- **Node.js:** `v22.23.2` (registrado em `.nvmrc`)
-- **npm:** `10.9.8`
-- **TypeScript:** `5.8.2`
-- **FFmpeg:** `7.0.2-static`
-- **ffprobe:** `7.0.2-static`
-- **Navegador de Renderização:** Google Chrome `/usr/bin/google-chrome` & Chrome Headless Shell
-- **Remotion:** `4.0.247`
-- **React / React-DOM:** `18.3.1`
-- **Vite:** `6.2.0`
-- **Vitest:** `3.0.7`
-- **Express:** `4.21.2`
-- **Zod:** `3.24.2`
-- **smol-toml:** `1.3.1`
-
----
-
-## Instalar e executar
-
-### 1. Pré-requisitos do Sistema
-Caso não tenha o FFmpeg instalado:
-```bash
-sudo apt update && sudo apt install ffmpeg chromium-browser
+```mermaid
+flowchart LR
+    A["Roteiro"] --> B{"Direção"}
+    B -->|"Gemini configurado"| C["Plano por cena"]
+    B -->|"Mock local"| C
+    A --> D["Voz Piper local"]
+    C --> E["Timeline e legendas SRT"]
+    D --> E
+    E --> F["Revisão no estúdio"]
+    F --> G["Render vertical com Remotion"]
+    G --> H["Vídeo MP4 e legendas SRT"]
 ```
 
-### 2. Instalação das Dependências
+## Requisitos
+
+- Node.js na versão indicada em `.nvmrc` e npm.
+- FFmpeg, ffprobe e Chrome ou Chromium para renderizar vídeos.
+- Para voz local, `uvx` e o modelo Piper PT-BR em `storage/models/piper/`.
+
+Instale as dependências e confira o ambiente:
+
 ```bash
 npm ci
-```
-
-### 3. Diagnóstico do Ambiente
-O comando `doctor` valida todas as ferramentas de sistema (Node, FFmpeg, ffprobe, permissões de escrita em `storage/`, browser de render) e inspeciona se há uma configuração legada (`config.toml`) vinculada, sem jamais expor dados confidenciais ou chaves de API:
-```bash
 npm run doctor
 ```
 
-### 4. Vínculo da Configuração Legada
-A Fábrica 2.0 reaproveita as chaves dos provedores compatíveis salvas no `config.toml` da fábrica antiga. O sistema detecta automaticamente pastas irmãs (`geradordevideos`, `fabrica de bermudas`, `fábrica de bermudas`). Se estiver em outro local, use o comando:
-```bash
-npm run config:link -- "/caminho/para/config.toml"
-```
-*O comando armazena apenas o caminho em `storage/local-settings.json`, arquivo estritamente ignorado no Git.*
+## Abrir o estúdio
 
-### 5. Renderização do Cartão de Diagnóstico (MP4)
-Renderiza um cartão animado de 2 segundos (48 quadros a 24 fps, 720 × 1280) e o inspeciona com `ffprobe`:
-```bash
-npm run render:diagnostic
-```
-Arquivo gerado:
-`storage/diagnostics/diagnostic_card.mp4`
-
-#### 6. Renderização do Piloto do Saruê com Voz e Legendas (Sprint 3 / 4)
-Sintetiza a narração em português brasileiro com voz neural local Piper, sincroniza a movimentação da boca frame a frame, gera as legendas SRT e renderiza o vídeo do piloto:
-```bash
-npm run demo:pilot
-```
-Arquivos gerados:
-- `storage/diagnostics/pilot_demo.mp4` (vídeo vertical 720×1280 a 24 fps)
-- `storage/diagnostics/pilot_demo.srt` (legendas sincronizadas em formato SRT)
-- `storage/diagnostics/pilot_synthesized_voice.wav` (áudio master sintetizado)
-
-#### 7. Renderização do Episódio Completo do Saruê (Sprint 5)
-Renderiza as 8 cenas completas do roteiro oficial ("Quando foi que descansar virou atraso?"), com planejamento automático do diretor, síntese neural de todas as falas, montagem da trilha mestre e muxing final em 720×1280:
-```bash
-npm run demo:episode
-```
-Arquivos gerados:
-- `storage/diagnostics/episode_demo.mp4` (vídeo vertical 720×1280 a 24 fps, H.264 + AAC)
-- `storage/diagnostics/episode_demo.srt` (arquivo de legendas sincronizado)
-- `storage/diagnostics/episode_master_voice.wav` (áudio contínuo master)
-
-### 8. Inicialização do Ambiente de Desenvolvimento e Estúdio Web
-Inicia concorrentemente a API backend Express em loopback (`http://127.0.0.1:3000`) e a interface React do estúdio com Vite (`http://localhost:5173`):
 ```bash
 npm run dev
 ```
 
-### 9. Testes e Checagem de Tipos
+Acesse [http://localhost:5173](http://localhost:5173). Crie um projeto, escreva o roteiro, gere as cenas, ajuste a direção e aprove a revisão antes de renderizar o vídeo final. O estúdio também permite baixar o MP4 e as legendas.
+
+## Direção e credenciais
+
+O diretor pode usar o modo local `mock` ou o Gemini. Para reutilizar a configuração da versão anterior da Fábrica:
+
 ```bash
-npm test          # Executa a suíte de testes com Vitest (39 testes unitários)
-npm run typecheck # Validação estrita do compilador TypeScript
+npm run config:link -- "/caminho/para/config.toml"
 ```
 
----
+O aplicativo lê o arquivo vinculado em modo somente leitura e guarda apenas o caminho em `storage/local-settings.json`. Com Gemini, o texto do roteiro é enviado ao serviço para gerar o plano de cenas; o modo `mock` não faz essa chamada. Não versionamos chaves nem arquivos de `storage/`.
 
-## Sprint 1 — Fundação e diagnóstico
-- [x] Repositório Git, lockfile e `.nvmrc` configurados.
-- [x] API Express em loopback com `GET /api/health` e `GET /api/doctor`.
-- [x] Vínculo e resolução segura de chaves do `config.toml` legado sem vazamento de dados.
-- [x] Cartão de diagnóstico de 2 segundos renderizado e inspecionado via ffprobe (`storage/diagnostics/diagnostic_card.mp4`).
+## Exemplos de renderização
 
----
+```bash
+npm run render:diagnostic
+npm run demo:pilot
+npm run demo:episode
+```
 
-## Sprint 2 — Rig e piloto manual do Saruê
-- [x] Rig Procedural SVG do Saruê (`src/video/characters/SarueRig.tsx`) com articulação suave.
-- [x] Catálogo de Ações e Objetos de Cena (`idle`, `blink`, `raise_brow`, `pick_up_phone`, `show_prop`, `timer`, etc.).
-- [x] Enquadramentos de Câmera (`medium` e `close`).
-- [x] Piloto renderizado em 720 × 1280 a 24 fps sem consumo excessivo de memória.
+Os arquivos de diagnóstico, projetos, áudios e vídeos ficam em `storage/`, que é ignorada pelo Git.
 
----
+## Desenvolvimento
 
-## Sprint 3 — Voz, sincronização labial e legendas
+```bash
+npm test
+npm run typecheck
+```
 
-1. **Síntese de Voz Neural PT-BR com Piper:**
-   - Modelo neural local `pt_BR-faber-medium.onnx` integrado via `uvx --from piper-tts piper` em [`src/server/voice.ts`](src/server/voice.ts).
-   - Execução 100% offline em CPU no hardware Dell sem engasgos ou necessidade de GPU.
-   - Cache de áudio automático indexado por hash SHA-256 do texto para evitar re-síntese de sentenças inalteradas.
+## Código principal
 
-2. **Dicionário Fonético e Preservação de Texto Canônico:**
-   - Regras de substituição fonética configuráveis (`applyPronunciation`) que enviam fonemas amigáveis ao sintetizador mas mantêm a ortografia correta e canônica nas legendas e tela.
+- `src/web/App.tsx`: interface do estúdio.
+- `src/server/director.ts`: planejamento de cenas.
+- `src/server/voice.ts`: síntese de voz local com Piper.
+- `src/server/timeline.ts` e `src/server/jobs.ts`: timeline, legendas e fluxo dos projetos.
+- `src/video/`: personagem, cenas e renderização com Remotion.
+- `assets/characters/sarue/rig.json`: rig e catálogo de ações do Saruê.
 
-3. **Sincronização Labial (Lip-Sync Procedural):**
-   - Mapeamento determinístico de abertura e fechamento da boca nos quadros de fala ativa (`src/server/timeline.ts`).
-   - Fechamento estrito durante as pausas entre sentenças e cortes.
-
-4. **Legendas SRT e Timeline Integrada:**
-   - Geração automática de arquivo `.srt` padrão com timestamps no formato `HH:MM:SS,mmm` (`generateSrt`).
-   - A timeline de vídeo é automaticamente redimensionada para a duração exata da voz sintetizada.
-   - Demonstração do piloto gerada com áudio de 10.13 segundos (243 quadros a 24 fps) e mux de áudio AAC estéreo.
-
----
-
-## Sprint 4 — Direção automática e retomada de jobs
-
-1. **Catálogo de Rig e Cenários Expandido:**
-   - **Novas Ações:** `tired` (expressão de cansaço), `store_phone` (guardar o celular), `relax` (relaxar ombros e respirar) e `look_desk` (olhar para a mesa).
-   - **Novo Prop:** `notebook` (caderno aberto com três marcas simples desenhadas procedurais).
-   - **Novos Cenários (Sets):** `living_room_sofa` (sala aconchegante com sofá estofado) e `sports_court` (detalhe de quadra com demarcações estilizadas).
-   - Cadastrados em [`assets/characters/sarue/rig.json`](assets/characters/sarue/rig.json) e renderizados em [`src/video/characters/SarueRig.tsx`](src/video/characters/SarueRig.tsx) e [`src/video/Scene.tsx`](src/video/Scene.tsx).
-
-2. **Diretor Automático Declarativo ([`src/server/director.ts`](src/server/director.ts)):**
-   - Função `planScenes(script, rig, options)` mapeia texto cru diretamente em planos e cortes (shots) validados contra o catálogo do Rig.
-   - Preservação estrita da literalidade do texto aprovado (`startChar` e `endChar`), respeitando acentos e emojis.
-   - Conexão nativa com a API Gemini usando credenciais seguras do `config.toml` legado sem vazamento.
-   - Distinção inequívoca entre credencial ausente (`CONFIG_MISSING`) e autenticação rejeitada (`AUTH_FAILED`).
-   - Até 1 tentativa de reparo automático caso a resposta não atenda ao schema Zod.
-   - Storyboard local determinístico inteligente integrado para execução rápida sem consumo de cota ou sem internet (`provider: 'mock'`).
-
-3. **Esteira de Jobs e Projetos Retomáveis ([`src/server/jobs.ts`](src/server/jobs.ts)):**
-   - Persistência estruturada em `storage/projects/<projectId>/` com `meta.json`, `script.txt`, `plan.json`, `timeline.json` e `subtitles.srt`.
-   - **Retomada de Interrupções:** Se interrompido após o planejamento, retoma diretamente na síntese de voz sem refazer o plano.
-   - **Cache de Voz Preservado:** Alterações manuais ou ajustes visuais de gestos reaproveitam o áudio já sintetizado sem re-síntese de voz.
-
-4. **Piloto em Modo Automático:**
-   - `scripts/demo-pilot.ts` planeja e sintetiza automaticamente as cenas sem necessidade de plano manual.
-
----
-
-## Sprint 5 — Estúdio e episódio completo
-
-1. **API REST Completa de Projetos e Estúdio (`src/server/index.ts`):**
-   - `GET /api/projects`: listagem estruturada de todos os projetos em `storage/projects/`.
-   - `POST /api/projects`: criação atômica de novo projeto a partir de título e roteiro aprovado.
-   - `GET /api/projects/:id`: recuperação completa do estado, metadados, plano, timelines e legendas.
-   - `POST /api/projects/:id/generate`: disparo da esteira de geração (planejamento, síntese de voz e timeline).
-   - `PUT /api/projects/:id/plan`: ajuste localizado de direção e ações por cena com reaproveitamento de áudio.
-   - `POST /api/projects/:id/approve`: aprovação formal da revisão exibida.
-   - `POST /api/projects/:id/render`: renderização do vídeo final vertical 9:16 com Remotion.
-
-2. **Remotion Composition Sequencial de Episódio ([`src/video/EpisodeDemo.tsx`](src/video/EpisodeDemo.tsx)):**
-   - Composição `EpisodeDemo` registrada em [`src/video/Root.tsx`](src/video/Root.tsx).
-   - Encadeamento contínuo das 8 cenas utilizando `<Sequence>` do Remotion com cálculo dinâmico de duração total via `calculateMetadata`.
-   - Preservação rigorosa das margens editoriais (40 px laterais, 167 px topo, 233 px base) e legendas sincronizadas.
-
-3. **Demonstração do Episódio Oficial de 8 Cenas (`npm run demo:episode`):**
-   - Execução do roteiro oficial *"Quando foi que descansar virou atraso?"* ([`tests/fixtures/episode.txt`](tests/fixtures/episode.txt)).
-   - Planejamento automático pelo diretor com variação expressiva de gestos (`tired`, `look_desk`, `pick_up_phone`, `show_prop`, `point`, `store_phone`, `relax`).
-   - Síntese neural de voz em português brasileiro para as 8 cenas via Piper.
-   - Exportação completa em `storage/diagnostics/episode_demo.mp4` e `storage/diagnostics/episode_demo.srt`.
-
-4. **Interface Web do Estúdio de Criação ([`src/web/App.tsx`](src/web/App.tsx)):**
-   - Editor de roteiro com contagem de cenas por parágrafo.
-   - Painel de revisão por cena com edição de ações visuais.
-   - Player vertical 9:16 com alternância entre episódio completo, piloto e diagnóstico.
-   - Botões de aprovação de revisão e download direto de MP4 e SRT.
-   - Modal interativo do `doctor` com verificação de ferramentas locais.
-
-5. **Métricas de Produção Local no Dell Inspiron 5458 (Linux Mint, 8 GB RAM, HD Mecânico):**
-   - Tempo de Render do Episódio Completo: **101.4 segundos**
-   - Resolução: **720 × 1280 a 24 fps** (Vertical 9:16)
-   - Codec: **H.264 (High) + AAC Estéreo**
-   - Tamanho do Arquivo: **0.96 MB**
-   - Concorrência de Render: **1** (respeitando o limite de RAM de 8 GB)
-   - Suíte de Testes: **39 testes unitários em 9 arquivos com 100% de aprovação no Vitest**.
+O [plano original de implementação](docs/archive/plano-original-de-implementacao.md) foi arquivado como referência histórica.
