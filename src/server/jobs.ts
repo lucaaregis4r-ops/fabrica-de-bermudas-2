@@ -86,6 +86,38 @@ export function saveProjectImage(projectId: string, data: Buffer, mime: string, 
   return filename;
 }
 
+/** Importa um MP4 local e registra sua duração para repetir clipes curtos com segurança. */
+export function saveProjectVideo(projectId: string, data: Buffer, baseDir = process.cwd()): { videoAsset: string; videoDurationFrames: number } {
+  getProject(projectId, baseDir);
+  if (data.length < 12 || data.toString('ascii', 4, 8) !== 'ftyp') {
+    throw new Error('Envie um arquivo MP4 válido.');
+  }
+  const assetsDir = path.join(getProjectDir(projectId, baseDir), 'assets');
+  fs.mkdirSync(assetsDir, { recursive: true });
+  const videoAsset = crypto.createHash('sha256').update(data).digest('hex') + '.mp4';
+  const temporary = path.join(assetsDir, `.upload-${crypto.randomBytes(8).toString('hex')}.mp4`);
+  fs.writeFileSync(temporary, data);
+  try {
+    const stdout = execFileSync('ffprobe', [
+      '-v', 'error', '-select_streams', 'v:0', '-show_entries',
+      'stream=codec_type,duration:format=duration', '-of', 'json', temporary,
+    ], { encoding: 'utf-8', timeout: 15000 });
+    const info = JSON.parse(stdout);
+    const seconds = Number(info.streams?.[0]?.duration ?? info.format?.duration);
+    if (!info.streams?.length || !Number.isFinite(seconds) || seconds <= 0) {
+      throw new Error('O arquivo não contém uma faixa de vídeo válida.');
+    }
+    const videoDurationFrames = Math.max(1, Math.floor(seconds * 24));
+    fs.renameSync(temporary, path.join(assetsDir, videoAsset));
+    fs.writeFileSync(path.join(assetsDir, videoAsset + '.json'), JSON.stringify({ videoDurationFrames }), 'utf-8');
+    return { videoAsset, videoDurationFrames };
+  } catch {
+    throw new Error('Não foi possível ler o vídeo MP4. Confira se o arquivo não está corrompido.');
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
+}
+
 /**
  * Cria um novo projeto e persiste a estrutura de diretórios e arquivos iniciais
  */
@@ -208,8 +240,20 @@ export function updateProjectPlan(
   }
   for (const scene of validatedPlan.scenes) {
     for (const shot of scene.shots) {
+      if (shot.imageAsset && shot.videoAsset) throw new Error('Cada plano pode usar uma imagem ou um vídeo.');
       if (shot.imageAsset && !fs.existsSync(path.join(projectDir, 'assets', shot.imageAsset))) {
         throw new Error('A imagem selecionada não existe neste projeto.');
+      }
+      if (shot.videoAsset) {
+        const videoPath = path.join(projectDir, 'assets', shot.videoAsset);
+        const metadataPath = videoPath + '.json';
+        if (!fs.existsSync(videoPath) || !fs.existsSync(metadataPath)) {
+          throw new Error('O vídeo selecionado não existe neste projeto.');
+        }
+        const metadata = JSON.parse(fs.readFileSync(metadataPath, 'utf-8')) as { videoDurationFrames?: number };
+        if (shot.videoDurationFrames !== metadata.videoDurationFrames) {
+          throw new Error('A duração do vídeo não corresponde ao arquivo importado.');
+        }
       }
     }
   }

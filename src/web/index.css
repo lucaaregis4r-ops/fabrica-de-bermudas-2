@@ -46,7 +46,8 @@ select { padding: 8px; max-width: 100%; font-size: 12px; }
 .upload:focus-within { outline: 2px solid #e3ae73; }
 .upload input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .image-row { display: flex; gap: 14px; align-items: flex-start; font-size: 12px; }
-.image-row img { width: 65px; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 6px; background: #000; }
+.image-row img, .image-row video { width: 65px; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 6px; background: #000; }
+.upload-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .preview-column { position: sticky; top: 20px; }
 .preview-card h2 { margin-bottom: 16px; }
 .player { width: min(100%, 238px); aspect-ratio: 9 / 16; background: #090c12; margin: 0 auto 18px; border: 1px solid #344154; border-radius: 13px; overflow: hidden; }

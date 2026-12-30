@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { execFileSync } from 'node:child_process';
 import { createApp } from '../src/server/index.js';
 import { getProjectDir } from '../src/server/jobs.js';
 import type { Server } from 'node:http';
@@ -183,5 +185,42 @@ describe('API REST do Estúdio Fábrica de Bermudas (Sprint 5)', () => {
       method: 'POST', headers: { 'Content-Type': 'image/png' }, body: 'não é uma imagem',
     });
     expect(invalid.status).toBe(400);
+  });
+
+  it('importa MP4 para um plano e verifica sua duração', async () => {
+    const created = await fetch(`${baseUrl}/api/projects`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Vídeo de teste', scriptText: 'Uma cena.' }),
+    });
+    const meta = await created.json();
+    createdProjectIds.push(meta.projectId);
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fabrica-video-'));
+    try {
+      const videoPath = path.join(temp, 'curto.mp4');
+      execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=64x64:r=24',
+        '-t', '0.5', '-an', '-c:v', 'libx264', '-threads', '1', '-pix_fmt', 'yuv420p', videoPath]);
+      const upload = await fetch(`${baseUrl}/api/projects/${meta.projectId}/videos`, {
+        method: 'POST', headers: { 'Content-Type': 'video/mp4' }, body: fs.readFileSync(videoPath),
+      });
+      expect(upload.status).toBe(201);
+      const asset = await upload.json();
+      expect(asset.videoAsset).toMatch(/^[a-f0-9]{64}\.mp4$/);
+      expect(asset.videoDurationFrames).toBe(12);
+      const plan = {
+        schemaVersion: '1.0', scriptRevisionId: meta.currentRevisionId, rigVersion: '1.0.0',
+        scenes: [{ sceneId: 'scene-1', startChar: 0, endChar: 9, shots: [
+          { shotId: 'shot-1', setId: 'studio', camera: 'medium', actions: [], ...asset },
+        ] }],
+      };
+      const save = await fetch(`${baseUrl}/api/projects/${meta.projectId}/plan`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(plan),
+      });
+      expect(save.status).toBe(200);
+      plan.scenes[0].shots[0].videoDurationFrames += 100;
+      const invalid = await fetch(`${baseUrl}/api/projects/${meta.projectId}/plan`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(plan),
+      });
+      expect(invalid.status).toBe(400);
+    } finally { fs.rmSync(temp, { recursive: true, force: true }); }
   });
 });

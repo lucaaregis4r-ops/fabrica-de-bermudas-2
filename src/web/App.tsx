@@ -142,10 +142,25 @@ export const App: React.FC = () => {
       const result = await request<{ imageAsset: string }>(`/api/projects/${encodeURIComponent(projectId)}/images`, {
         method: 'POST', headers: { 'Content-Type': file.type }, body: file,
       });
-      updateShot(sceneIndex, shotIndex, (shot) => ({ ...shot, imageAsset: result.imageAsset }));
+      updateShot(sceneIndex, shotIndex, ({ videoAsset: _video, videoDurationFrames: _duration, ...shot }) => ({ ...shot, imageAsset: result.imageAsset }));
       setStatus('Imagem adicionada ao plano. Salve a edição antes de renderizar.');
     } catch (error) {
       setStatus(`Não foi possível adicionar a imagem: ${String(error)}`);
+    } finally { setBusy(false); }
+  };
+
+  const uploadVideo = async (file: File | undefined, sceneIndex: number, shotIndex: number) => {
+    if (!file || !projectId) return;
+    if (file.size > 60 * 1024 * 1024) { setStatus('O vídeo precisa ter até 60 MB.'); return; }
+    setBusy(true);
+    try {
+      const result = await request<{ videoAsset: string; videoDurationFrames: number }>(`/api/projects/${encodeURIComponent(projectId)}/videos`, {
+        method: 'POST', headers: { 'Content-Type': 'video/mp4' }, body: file,
+      });
+      updateShot(sceneIndex, shotIndex, ({ imageAsset: _image, ...shot }) => ({ ...shot, ...result }));
+      setStatus('Vídeo adicionado ao plano. O som original fica mudo; salve a edição.');
+    } catch (error) {
+      setStatus(`Não foi possível adicionar o vídeo: ${String(error)}`);
     } finally { setBusy(false); }
   };
 
@@ -225,20 +240,23 @@ export const App: React.FC = () => {
         <div className="card">
           <div className="section-heading"><div><span className="step">02 / DIREÇÃO</span><h2>Edite cada cena</h2></div><span className="badge">{plan?.scenes.length || 0} cenas</span></div>
           {!plan ? <p className="empty">A direção aparecerá aqui. Você poderá trocar imagens, enquadramentos e ações de cada plano.</p> : <>
-            <p className="muted">Adicione planos e imagens suas para experimentar novos formatos. Os cortes são distribuídos automaticamente ao longo da fala.</p>
+            <p className="muted">Adicione planos, imagens e vídeos seus para experimentar novos formatos. Os cortes são distribuídos automaticamente ao longo da fala.</p>
             <div className="scenes">{plan.scenes.map((scene, sceneIndex) => <article className="scene" key={scene.sceneId}>
               <div className="scene-top"><strong>Cena {sceneIndex + 1}</strong><span>{scene.shots.length} {scene.shots.length === 1 ? 'plano' : 'planos'}</span></div>
               <p className="scene-text">{projectScript.slice(scene.startChar, scene.endChar)}</p>
               {scene.shots.map((shot, shotIndex) => <div className="shot" key={shot.shotId}>
                 <div className="shot-heading"><strong>Plano {shotIndex + 1}</strong>{scene.shots.length > 1 && <button className="text-button" disabled={busy} onClick={() => removeShot(sceneIndex, shotIndex)}>Remover plano</button>}</div>
-                {shot.imageAsset ? <div className="image-row"><img src={`${mediaRoot}/assets/${shot.imageAsset}`} alt={`Imagem do plano ${shotIndex + 1}`} /><div><strong>Imagem própria</strong><p className="muted">A imagem ocupa o quadro com um movimento suave; o personagem 2D fica oculto neste plano.</p><button className="text-button" disabled={busy} onClick={() => updateShot(sceneIndex, shotIndex, ({ imageAsset: _image, ...rest }) => rest)}>Voltar ao personagem 2D</button></div></div>
+                {shot.imageAsset || shot.videoAsset ? <div className="image-row">{shot.imageAsset ? <img src={`${mediaRoot}/assets/${shot.imageAsset}`} alt={`Imagem do plano ${shotIndex + 1}`} /> : <video src={`${mediaRoot}/assets/${shot.videoAsset}`} controls muted playsInline preload="metadata" />}<div><strong>{shot.imageAsset ? 'Imagem própria' : 'Vídeo próprio'}</strong><p className="muted">{shot.imageAsset ? 'A imagem ocupa o quadro com um movimento suave.' : 'O áudio original fica mudo. Se o vídeo for curto, ele se repete até o próximo corte.'} O personagem 2D fica oculto neste plano.</p><button className="text-button" disabled={busy} onClick={() => updateShot(sceneIndex, shotIndex, ({ imageAsset: _image, videoAsset: _video, videoDurationFrames: _duration, ...rest }) => rest)}>Voltar ao personagem 2D</button></div></div>
                 : <div className="controls">
                   <label>Enquadramento<select value={shot.camera} disabled={busy} onChange={(e) => updateShot(sceneIndex, shotIndex, (s) => ({ ...s, camera: e.target.value as Shot['camera'] }))}>{CAMERAS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
                   <label>Cenário<select value={shot.setId} disabled={busy} onChange={(e) => updateShot(sceneIndex, shotIndex, (s) => ({ ...s, setId: e.target.value }))}>{SETS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
                   <label>Ação principal<select value={shot.actions[0]?.actionId || 'idle'} disabled={busy} onChange={(e) => updateShot(sceneIndex, shotIndex, (s) => ({ ...s, actions: [{ ...(s.actions[0] || {}), actionId: e.target.value }, ...s.actions.slice(1)] }))}>{ACTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
                   <label>Objeto<select value={shot.actions[0]?.target || ''} disabled={busy} onChange={(e) => updateShot(sceneIndex, shotIndex, (s) => ({ ...s, actions: [{ ...(s.actions[0] || { actionId: 'idle' }), target: e.target.value || undefined }, ...s.actions.slice(1)] }))}>{PROPS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
                 </div>}
-                <label className="upload">{shot.imageAsset ? 'Trocar imagem' : 'Usar imagem neste plano'}<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={(e) => { void uploadImage(e.target.files?.[0], sceneIndex, shotIndex); e.target.value = ''; }} /></label>
+                <div className="upload-row">
+                  <label className="upload">{shot.imageAsset ? 'Trocar imagem' : 'Usar imagem'}<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={(e) => { void uploadImage(e.target.files?.[0], sceneIndex, shotIndex); e.target.value = ''; }} /></label>
+                  <label className="upload">{shot.videoAsset ? 'Trocar vídeo' : 'Usar vídeo MP4'}<input type="file" accept="video/mp4,.mp4" disabled={busy} onChange={(e) => { void uploadVideo(e.target.files?.[0], sceneIndex, shotIndex); e.target.value = ''; }} /></label>
+                </div>
               </div>)}
               <button className="secondary" disabled={busy} onClick={() => addShot(sceneIndex)}>+ Adicionar plano</button>
             </article>)}</div>
@@ -250,7 +268,7 @@ export const App: React.FC = () => {
         <div className="card preview-card"><span className="step">03 / VÍDEO</span><h2>Veja sua montagem</h2>
           <div className="player">{videoUrl && !dirty && !scriptChanged ? <video key={videoUrl} src={videoUrl} controls playsInline /> : <div className="player-empty"><span>▶</span><p>Seu vídeo atualizado aparecerá aqui depois da renderização.</p></div>}</div>
           <button className="primary full" disabled={busy || !plan || scriptChanged} onClick={() => void render()}>{busy ? 'Aguarde...' : 'Gerar vídeo atualizado'}</button>
-          <p className="muted">A renderização acontece no computador. Imagens são quadros estáticos com movimento de câmera, não vídeos gerados por IA.</p>
+          <p className="muted">A renderização acontece no computador. Imagens são quadros estáticos com movimento de câmera; vídeos importados ficam sem o áudio original.</p>
           <div className="downloads">{videoUrl && !dirty && !scriptChanged && <a href={videoUrl} download="episodio.mp4">Baixar vídeo</a>}{compiled && !dirty && !scriptChanged && <a href={`${mediaRoot}/subtitles.srt`} download="legendas.srt">Baixar legendas</a>}</div>
         </div>
       </aside>

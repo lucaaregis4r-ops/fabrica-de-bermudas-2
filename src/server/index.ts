@@ -10,6 +10,7 @@ import {
   listProjects,
   updateProjectPlan,
   saveProjectImage,
+  saveProjectVideo,
   approveProjectRevision,
   executeProjectJob,
   renderProjectVideo,
@@ -109,6 +110,17 @@ export function createApp() {
       }
       const imageAsset = saveProjectImage(req.params.id, req.body, req.headers['content-type'] || '');
       res.status(201).json({ imageAsset });
+    } catch (err) {
+      res.status(400).json({ error: String(err) });
+    }
+  });
+
+  app.post('/api/projects/:id/videos', express.raw({ type: 'video/mp4', limit: '60mb' }), (req, res) => {
+    try {
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        return res.status(400).json({ error: 'Envie um vídeo MP4.' });
+      }
+      res.status(201).json(saveProjectVideo(req.params.id, req.body));
     } catch (err) {
       res.status(400).json({ error: String(err) });
     }

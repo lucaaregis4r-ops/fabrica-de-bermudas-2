@@ -39,11 +39,11 @@ npm run dev
 Acesse [http://localhost:5173](http://localhost:5173).
 
 1. Cole o roteiro e separe as cenas com uma linha em branco; clique em **Criar direção**.
-2. Em cada cena, ajuste os planos do personagem ou envie imagens PNG, JPEG ou WebP (até 12 MB por imagem). Use **Adicionar plano** para criar cortes.
+2. Em cada cena, ajuste os planos do personagem ou envie imagens PNG, JPEG ou WebP (até 12 MB) e vídeos MP4 (até 60 MB). Use **Adicionar plano** para criar cortes.
 3. Salve a edição e clique em **Gerar vídeo atualizado**. Também é possível abrir um projeto salvo pelo seletor no topo da página.
 4. Assista ao resultado e baixe o MP4 ou as legendas SRT. Alterar o roteiro exige criar uma nova direção; a revisão visual não altera o texto já salvo.
 
-As imagens são quadros inteiros com um zoom suave, não animação de pessoas. Os cortes são distribuídos automaticamente pela duração da cena. A narração atual continua sendo uma voz única por cena; diálogo com vozes diferentes e ajuste manual de duração ainda não estão disponíveis. A produção e as imagens ficam no computador, e o Gemini continua opcional para planejar a direção.
+As imagens são quadros inteiros com um zoom suave, não animação de pessoas. Vídeos importados aparecem sem seu áudio original e se repetem se forem mais curtos que o plano. Os cortes são distribuídos automaticamente pela duração da cena. A narração atual continua sendo uma voz única por cena; diálogo com vozes diferentes e ajuste manual de duração ainda não estão disponíveis. A produção e os arquivos ficam no computador, e o Gemini continua opcional para planejar a direção.
 
 ## Direção e credenciais
 

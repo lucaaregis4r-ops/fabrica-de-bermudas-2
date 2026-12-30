@@ -1,5 +1,5 @@
 import React from 'react';
-import { Img, interpolate, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
+import { Img, interpolate, Loop, OffthreadVideo, Sequence, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import { SarueRig, type SarueAction, type SarueProp, type CameraPreset } from './characters/SarueRig';
 import type { SceneTimeline } from '../shared/contracts';
 import { shotWindow } from '../shared/shot-timing';
@@ -91,7 +91,14 @@ export const Scene: React.FC<SceneProps> = ({ timeline, showCaptions = true }) =
       {/* ========================================================
           CENÁRIOS DE FUNDO
           ======================================================== */}
-      {currentShot?.imageAsset ? (
+      {currentShot?.videoAsset && currentShot.videoDurationFrames ? (
+        <Sequence from={window.start} durationInFrames={Math.max(1, window.end - window.start)}>
+          <Loop durationInFrames={currentShot.videoDurationFrames}>
+            <OffthreadVideo src={staticFile(currentShot.videoAsset)} muted
+              style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
+          </Loop>
+        </Sequence>
+      ) : currentShot?.imageAsset ? (
         <Img
           src={staticFile(currentShot.imageAsset)}
           style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${imageScale})` }}
@@ -164,7 +171,7 @@ export const Scene: React.FC<SceneProps> = ({ timeline, showCaptions = true }) =
       )}
 
       {/* Camada do Personagem Saruê */}
-      {!currentShot?.imageAsset && <div style={{ flex: 1, width: '100%', position: 'relative', zIndex: 10 }}>
+      {!currentShot?.imageAsset && !currentShot?.videoAsset && <div style={{ flex: 1, width: '100%', position: 'relative', zIndex: 10 }}>
         <SarueRig
           action={activeAction}
           actionStartFrame={actionStartFrame}
