@@ -9,7 +9,7 @@ import {
   ScenePlanSchema,
   SceneTimelineSchema,
 } from '../shared/contracts.js';
-import { loadSarueRig, planScenes, type PlanOptions } from './director.js';
+import { loadSarueRig, planScenes, validatePlanAgainstCatalog, type PlanOptions } from './director.js';
 import { synthesize, DEFAULT_PIPER_PROFILE, type VoiceProfile } from './voice.js';
 import { compileTimeline, generateSrt } from './timeline.js';
 import { renderVideo, inspectVideoWithFfprobe } from './render.js';
@@ -33,6 +33,7 @@ export interface ProjectMeta {
   createdAt: string;
   updatedAt: string;
   lastError?: string;
+  renderedPlanHash?: string;
 }
 
 export interface CreateProjectOptions {
@@ -67,6 +68,56 @@ export function getProjectDir(projectId: string, baseDir = process.cwd()): strin
   return path.join(baseDir, 'storage', 'projects', projectId);
 }
 
+/** Guarda uma imagem enviada pelo usuário dentro do próprio projeto. */
+export function saveProjectImage(projectId: string, data: Buffer, mime: string, baseDir = process.cwd()): string {
+  getProject(projectId, baseDir);
+  const isPng = data.length >= 8 && data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  const isJpeg = data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
+  const isWebp = data.length >= 12 && data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP';
+  let extension: string;
+  if (mime === 'image/png' && isPng) extension = 'png';
+  else if (mime === 'image/jpeg' && isJpeg) extension = 'jpg';
+  else if (mime === 'image/webp' && isWebp) extension = 'webp';
+  else throw new Error('Envie uma imagem PNG, JPEG ou WebP válida.');
+  const filename = crypto.createHash('sha256').update(data).digest('hex') + '.' + extension;
+  const assetsDir = path.join(getProjectDir(projectId, baseDir), 'assets');
+  fs.mkdirSync(assetsDir, { recursive: true });
+  fs.writeFileSync(path.join(assetsDir, filename), data);
+  return filename;
+}
+
+/** Importa um MP4 local e registra sua duração para repetir clipes curtos com segurança. */
+export function saveProjectVideo(projectId: string, data: Buffer, baseDir = process.cwd()): { videoAsset: string; videoDurationFrames: number } {
+  getProject(projectId, baseDir);
+  if (data.length < 12 || data.toString('ascii', 4, 8) !== 'ftyp') {
+    throw new Error('Envie um arquivo MP4 válido.');
+  }
+  const assetsDir = path.join(getProjectDir(projectId, baseDir), 'assets');
+  fs.mkdirSync(assetsDir, { recursive: true });
+  const videoAsset = crypto.createHash('sha256').update(data).digest('hex') + '.mp4';
+  const temporary = path.join(assetsDir, `.upload-${crypto.randomBytes(8).toString('hex')}.mp4`);
+  fs.writeFileSync(temporary, data);
+  try {
+    const stdout = execFileSync('ffprobe', [
+      '-v', 'error', '-select_streams', 'v:0', '-show_entries',
+      'stream=codec_type,duration:format=duration', '-of', 'json', temporary,
+    ], { encoding: 'utf-8', timeout: 15000 });
+    const info = JSON.parse(stdout);
+    const seconds = Number(info.streams?.[0]?.duration ?? info.format?.duration);
+    if (!info.streams?.length || !Number.isFinite(seconds) || seconds <= 0) {
+      throw new Error('O arquivo não contém uma faixa de vídeo válida.');
+    }
+    const videoDurationFrames = Math.max(1, Math.floor(seconds * 24));
+    fs.renameSync(temporary, path.join(assetsDir, videoAsset));
+    fs.writeFileSync(path.join(assetsDir, videoAsset + '.json'), JSON.stringify({ videoDurationFrames }), 'utf-8');
+    return { videoAsset, videoDurationFrames };
+  } catch {
+    throw new Error('Não foi possível ler o vídeo MP4. Confira se o arquivo não está corrompido.');
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
+}
+
 /**
  * Cria um novo projeto e persiste a estrutura de diretórios e arquivos iniciais
  */
@@ -79,6 +130,7 @@ export function createProject(options: CreateProjectOptions): ProjectMeta {
   fs.mkdirSync(projectDir, { recursive: true });
   fs.mkdirSync(path.join(projectDir, 'audio'), { recursive: true });
   fs.mkdirSync(path.join(projectDir, 'output'), { recursive: true });
+  fs.mkdirSync(path.join(projectDir, 'assets'), { recursive: true });
 
   const scriptPath = path.join(projectDir, 'script.txt');
   fs.writeFileSync(scriptPath, options.scriptText, 'utf-8');
@@ -171,10 +223,49 @@ export function updateProjectPlan(
   // Validação estrita do schema Zod
   const validatedPlan = ScenePlanSchema.parse(plan);
   const planPath = path.join(projectDir, 'plan.json');
+  const scriptText = fs.readFileSync(path.join(projectDir, 'script.txt'), 'utf-8');
+  validatePlanAgainstCatalog(validatedPlan, scriptText, loadSarueRig());
+  if (validatedPlan.scenes.length === 0 || validatedPlan.scenes.some((scene) => scene.shots.length === 0)) {
+    throw new Error('Cada projeto precisa ter cenas e cada cena precisa de ao menos um plano.');
+  }
+
+  // Uma revisão visual não pode alterar os trechos de narração aprovados.
+  if (fs.existsSync(planPath)) {
+    const previousPlan = ScenePlanSchema.parse(JSON.parse(fs.readFileSync(planPath, 'utf-8')));
+    const sceneIdentity = (p: ScenePlan) => p.scenes.map(({ sceneId, startChar, endChar }) => ({ sceneId, startChar, endChar }));
+    if (validatedPlan.scriptRevisionId !== previousPlan.scriptRevisionId ||
+        JSON.stringify(sceneIdentity(validatedPlan)) !== JSON.stringify(sceneIdentity(previousPlan))) {
+      throw new Error('A edição visual não pode alterar a narração ou a divisão das cenas.');
+    }
+  }
+  for (const scene of validatedPlan.scenes) {
+    for (const shot of scene.shots) {
+      if (shot.imageAsset && shot.videoAsset) throw new Error('Cada plano pode usar uma imagem ou um vídeo.');
+      if (shot.imageAsset && !fs.existsSync(path.join(projectDir, 'assets', shot.imageAsset))) {
+        throw new Error('A imagem selecionada não existe neste projeto.');
+      }
+      if (shot.videoAsset) {
+        const videoPath = path.join(projectDir, 'assets', shot.videoAsset);
+        const metadataPath = videoPath + '.json';
+        if (!fs.existsSync(videoPath) || !fs.existsSync(metadataPath)) {
+          throw new Error('O vídeo selecionado não existe neste projeto.');
+        }
+        const metadata = JSON.parse(fs.readFileSync(metadataPath, 'utf-8')) as { videoDurationFrames?: number };
+        if (shot.videoDurationFrames !== metadata.videoDurationFrames) {
+          throw new Error('A duração do vídeo não corresponde ao arquivo importado.');
+        }
+      }
+    }
+  }
   fs.writeFileSync(planPath, JSON.stringify(validatedPlan, null, 2), 'utf-8');
+
+  // Arquivos derivados antigos não devem ser renderizados como se estivessem atualizados.
+  fs.rmSync(path.join(projectDir, 'timeline.json'), { force: true });
+  fs.rmSync(path.join(projectDir, 'subtitles.srt'), { force: true });
 
   const meta = JSON.parse(fs.readFileSync(metaPath, 'utf-8')) as ProjectMeta;
   meta.status = 'planned';
+  delete meta.renderedPlanHash;
   meta.updatedAt = new Date().toISOString();
   fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2), 'utf-8');
 }
@@ -271,6 +362,7 @@ export async function executeProjectJob(
   // ESTÁGIO 2: Síntese de Voz e Compilação da Timeline
   // ----------------------------------------------------
   meta.status = 'synthesizing';
+  delete meta.renderedPlanHash;
   meta.updatedAt = new Date().toISOString();
   fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2), 'utf-8');
 
@@ -283,7 +375,7 @@ export async function executeProjectJob(
     
     // synthesize() usa cache SHA-256 interno. Se o texto da fala não mudou,
     // o áudio existente é reaproveitado instantaneamente sem re-síntese!
-    const take = await synthesize(sceneText, scene.sceneId, voiceProfile, {
+    const take = await synthesize(scene.sceneId, sceneText, voiceProfile, {
       outputDir: projectAudioDir,
       forceRegenerate: options.forceVoiceRegenerate,
     });
@@ -364,6 +456,9 @@ export function approveProjectRevision(projectId: string, baseDir = process.cwd(
   }
 
   const meta = JSON.parse(fs.readFileSync(metaPath, 'utf-8')) as ProjectMeta;
+  if (!fs.existsSync(path.join(projectDir, 'timeline.json'))) {
+    throw new Error('Compile as cenas antes de aprovar a revisão.');
+  }
   meta.status = 'completed';
   meta.updatedAt = new Date().toISOString();
   fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2), 'utf-8');
@@ -384,6 +479,10 @@ export async function renderProjectVideo(
   }
 
   const projectDir = getProjectDir(projectId, baseDir);
+  const publicDir = path.join(projectDir, 'assets');
+  fs.mkdirSync(publicDir, { recursive: true });
+  const planPath = path.join(projectDir, 'plan.json');
+  const initialPlanHash = crypto.createHash('sha256').update(fs.readFileSync(planPath)).digest('hex');
   const rawVideoPath = path.join(projectDir, 'output', 'raw.mp4');
   const finalVideoPath = path.join(projectDir, 'output', 'final.mp4');
   const masterAudioPath = path.join(projectDir, 'audio', 'master_voice.wav');
@@ -394,6 +493,7 @@ export async function renderProjectVideo(
     inputProps: {
       scenes: project.timelines,
     },
+    publicDir,
     concurrency: 1,
   });
 
@@ -404,7 +504,6 @@ export async function renderProjectVideo(
       '-i', masterAudioPath,
       '-c:v', 'copy',
       '-c:a', 'aac',
-      '-shortest',
       finalVideoPath,
     ]);
     if (fs.existsSync(rawVideoPath)) fs.unlinkSync(rawVideoPath);
@@ -413,6 +512,15 @@ export async function renderProjectVideo(
   }
 
   const inspection = inspectVideoWithFfprobe(finalVideoPath);
+  const currentPlanHash = crypto.createHash('sha256').update(fs.readFileSync(planPath)).digest('hex');
+  if (currentPlanHash !== initialPlanHash) {
+    throw new Error('O plano mudou durante a renderização. Renderize novamente.');
+  }
+  const metaPath = path.join(projectDir, 'meta.json');
+  const meta = JSON.parse(fs.readFileSync(metaPath, 'utf-8')) as ProjectMeta;
+  meta.renderedPlanHash = currentPlanHash;
+  meta.updatedAt = new Date().toISOString();
+  fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2), 'utf-8');
   return {
     filePath: finalVideoPath,
     durationSeconds: inspection.durationSeconds,

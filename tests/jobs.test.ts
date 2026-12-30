@@ -85,6 +85,9 @@ describe('Esteira de Jobs e Trabalho Retomável (Sprint 4)', () => {
     expect(fullResult.status).toBe('ready');
     expect(fullResult.timelines?.length).toBe(2);
     expect(fullResult.srt).toContain('-->');
+    expect(fullResult.srt).toContain('Eu sentei no sofá pra descansar.');
+    expect(fullResult.srt).toContain('Peguei o celular pra olhar a hora.');
+    expect(fullResult.srt).not.toContain('scene-1');
     expect(fullResult.durationSeconds).toBeGreaterThan(0);
 
     const check2 = getProject(meta.projectId);
@@ -126,6 +129,11 @@ describe('Esteira de Jobs e Trabalho Retomável (Sprint 4)', () => {
     const modifiedPlan = JSON.parse(JSON.stringify(firstResult.plan!));
     modifiedPlan.scenes[0].shots[0].actions[0].actionId = 'raise_brow';
     updateProjectPlan(meta.projectId, modifiedPlan);
+    expect(getProject(meta.projectId).timelines).toBeUndefined();
+
+    const unsafePlan = JSON.parse(JSON.stringify(modifiedPlan));
+    unsafePlan.scenes[0].endChar -= 1;
+    expect(() => updateProjectPlan(meta.projectId, unsafePlan)).toThrow(/não pode alterar a narração/);
 
     // Pequena pausa para garantir que qualquer modificação de arquivo teria mtimeMs diferente
     await new Promise((resolve) => setTimeout(resolve, 50));

@@ -77,6 +77,10 @@ export const ShotSchema = z.object({
   setId: z.string(),
   camera: z.enum(['medium', 'close', 'wide']),
   startAnchor: z.string().optional(),
+  // Arquivo local no diretório assets do projeto; ausente mantém o personagem 2D.
+  imageAsset: z.string().regex(/^[a-f0-9]{64}\.(png|jpg|webp)$/).optional(),
+  videoAsset: z.string().regex(/^[a-f0-9]{64}\.mp4$/).optional(),
+  videoDurationFrames: z.number().int().positive().optional(),
   actions: z.array(ActionCueSchema),
 });
 export type Shot = z.infer<typeof ShotSchema>;

@@ -1,7 +1,8 @@
 import React from 'react';
-import { useCurrentFrame, useVideoConfig } from 'remotion';
+import { Img, interpolate, Loop, OffthreadVideo, Sequence, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import { SarueRig, type SarueAction, type SarueProp, type CameraPreset } from './characters/SarueRig';
 import type { SceneTimeline } from '../shared/contracts';
+import { shotWindow } from '../shared/shot-timing';
 
 export interface SceneProps {
   timeline: SceneTimeline;
@@ -12,19 +13,18 @@ export const Scene: React.FC<SceneProps> = ({ timeline, showCaptions = true }) =
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
 
-  // 1. Determina o plano (shot) atual com base no frame
-  // No plano manual, se houver mais de um shot, distribuímos os frames proporcionalmente ou pelos âncoras
-  let currentShot = timeline.shots[0];
-  let camera: CameraPreset = currentShot ? currentShot.camera : 'medium';
-
-  // Se houver dois planos (ex: troca de plano dentro da primeira cena)
-  if (timeline.shots.length > 1) {
-    const cutFrame = Math.round(timeline.frameCount * 0.45);
-    if (frame >= cutFrame) {
-      currentShot = timeline.shots[1];
-      camera = currentShot.camera;
-    }
-  }
+  // 1. Determina o plano ativo usando as mesmas posições da timeline.
+  const shotIndex = Math.max(0, timeline.shots.findIndex((_, index) => {
+    const window = shotWindow(index, timeline.shots.length, timeline.frameCount);
+    return frame >= window.start && frame < window.end;
+  }));
+  const currentShot = timeline.shots[shotIndex];
+  const window = shotWindow(shotIndex, timeline.shots.length, timeline.frameCount);
+  const camera: CameraPreset = currentShot ? currentShot.camera : 'medium';
+  const imageScale = interpolate(frame, [window.start, Math.max(window.start + 1, window.end - 1)], [1, 1.06], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
 
   // 2. Determina a ação ativa e objeto (prop)
   let activeAction: SarueAction = 'idle';
@@ -91,7 +91,19 @@ export const Scene: React.FC<SceneProps> = ({ timeline, showCaptions = true }) =
       {/* ========================================================
           CENÁRIOS DE FUNDO
           ======================================================== */}
-      {setId === 'living_room_sofa' ? (
+      {currentShot?.videoAsset && currentShot.videoDurationFrames ? (
+        <Sequence from={window.start} durationInFrames={Math.max(1, window.end - window.start)}>
+          <Loop durationInFrames={currentShot.videoDurationFrames}>
+            <OffthreadVideo src={staticFile(currentShot.videoAsset)} muted
+              style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
+          </Loop>
+        </Sequence>
+      ) : currentShot?.imageAsset ? (
+        <Img
+          src={staticFile(currentShot.imageAsset)}
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${imageScale})` }}
+        />
+      ) : setId === 'living_room_sofa' ? (
         <>
           {/* Sala com Sofá: Iluminação Quente e Acolhedora */}
           <div
@@ -159,7 +171,7 @@ export const Scene: React.FC<SceneProps> = ({ timeline, showCaptions = true }) =
       )}
 
       {/* Camada do Personagem Saruê */}
-      <div style={{ flex: 1, width: '100%', position: 'relative', zIndex: 10 }}>
+      {!currentShot?.imageAsset && !currentShot?.videoAsset && <div style={{ flex: 1, width: '100%', position: 'relative', zIndex: 10 }}>
         <SarueRig
           action={activeAction}
           actionStartFrame={actionStartFrame}
@@ -170,7 +182,7 @@ export const Scene: React.FC<SceneProps> = ({ timeline, showCaptions = true }) =
           fps={fps}
           showDesk={camera === 'medium'}
         />
-      </div>
+      </div>}
 
       {/* Camada de Legendas (Posicionada respeitando a margem de segurança editorial) */}
       {showCaptions && activeCaption && (
@@ -215,25 +227,6 @@ export const Scene: React.FC<SceneProps> = ({ timeline, showCaptions = true }) =
         </div>
       )}
 
-      {/* Indicador sutil de enquadramento (plano) na prévia */}
-      <div
-        style={{
-          position: 'absolute',
-          top: 170, // Abaixo da margem superior de 167px
-          right: 40,
-          zIndex: 80,
-          backgroundColor: 'rgba(15, 23, 42, 0.65)',
-          padding: '4px 12px',
-          borderRadius: 9999,
-          fontSize: 14,
-          color: '#94a3b8',
-          fontWeight: 600,
-          letterSpacing: '0.05em',
-          textTransform: 'uppercase',
-        }}
-      >
-        {camera === 'close' ? '🔍 Close' : '🎬 Plano Médio'}
-      </div>
     </div>
   );
 };

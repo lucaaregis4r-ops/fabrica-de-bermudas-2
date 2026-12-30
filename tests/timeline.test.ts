@@ -1,19 +1,23 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { compileTimeline, generateSrt, formatSrtTime } from '../src/server/timeline.js';
 import { applyPronunciation, synthesize } from '../src/server/voice.js';
 import type { ScenePlanItem, VoiceTake } from '../src/shared/contracts.js';
 
 describe('Compilador de Timeline, Voz e Sincronismo (Sprint 3)', () => {
-  const dummyAudioPath = path.join(process.cwd(), 'storage', 'diagnostics', 'test_piper_sample.wav');
-
-  // Garante que haja um arquivo de áudio para os testes
-  if (!fs.existsSync(dummyAudioPath)) {
-    const dir = path.dirname(dummyAudioPath);
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(dummyAudioPath, 'RIFFdummywav', 'utf-8');
-  }
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fabrica-timeline-'));
+  const dummyAudioPath = path.join(tempDir, 'silencio.wav');
+  // PCM válido: ffprobe precisa ler o arquivo de verdade.
+  const samples = 4410;
+  const wav = Buffer.alloc(44 + samples * 2);
+  wav.write('RIFF', 0); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(44100, 24); wav.writeUInt32LE(88200, 28);
+  wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36);
+  wav.writeUInt32LE(samples * 2, 40); fs.writeFileSync(dummyAudioPath, wav);
+  afterAll(() => fs.rmSync(tempDir, { recursive: true, force: true }));
 
   it('cobre uma fala distribuída em dois planos (troca interna de plano)', () => {
     const plan: ScenePlanItem = {
@@ -66,6 +70,9 @@ describe('Compilador de Timeline, Voz e Sincronismo (Sprint 3)', () => {
     expect(timeline.shots.length).toBe(2);
     expect(timeline.captions.length).toBe(2);
     expect(timeline.actions.some((a) => a.actionId === 'pick_up_phone')).toBe(true);
+    const cut = Math.round(timeline.frameCount * 0.45);
+    expect(timeline.actions.find((a) => a.actionId === 'idle')?.startFrame).toBe(0);
+    expect(timeline.actions.find((a) => a.actionId === 'pick_up_phone')?.startFrame).toBe(cut);
   });
 
   it('garante boca estritamente fechada durante pausas e silêncios', () => {

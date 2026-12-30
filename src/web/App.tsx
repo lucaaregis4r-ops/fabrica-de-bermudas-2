@@ -1,657 +1,279 @@
-import React, { useEffect, useState } from 'react';
-import type { HealthStatus, DoctorReport } from '../shared/contracts';
+import React, { useCallback, useEffect, useState } from 'react';
+import type { DoctorReport, HealthStatus, ScenePlan, Shot } from '../shared/contracts';
 
-interface SceneItem {
-  id: number;
-  text: string;
-  shot: 'medium' | 'close' | 'wide';
-  action: string;
-  setId?: string;
+interface ProjectMeta {
+  projectId: string;
+  title: string;
+  status: string;
+  renderedPlanHash?: string;
 }
 
-const DEFAULT_SCRIPT = `Eu sentei no sofá pra descansar. Em menos de um minuto, já tava me perguntando se eu não devia estar fazendo outra coisa.
+interface ProjectData {
+  meta: ProjectMeta;
+  scriptText: string;
+  plan?: ScenePlan;
+  timelines?: unknown[];
+}
 
-Peguei o celular pra olhar a hora. Quando vi, eu tava respondendo mensagem que podia esperar até amanhã.
+const ACTIONS = [
+  ['idle', 'Parado'], ['blink', 'Piscar'], ['raise_brow', 'Erguer sobrancelha'],
+  ['pick_up_phone', 'Pegar celular'], ['put_down_phone', 'Largar celular'],
+  ['show_prop', 'Mostrar objeto'], ['point', 'Apontar'], ['tired', 'Cansaço'],
+  ['store_phone', 'Guardar celular'], ['relax', 'Relaxar'], ['look_desk', 'Olhar para a mesa'],
+] as const;
+const SETS = [['studio', 'Estúdio'], ['living_room_sofa', 'Sala com sofá'], ['sports_court', 'Quadra']] as const;
+const CAMERAS = [['wide', 'Aberto'], ['medium', 'Médio'], ['close', 'Close']] as const;
+const PROPS = [['', 'Nenhum'], ['phone', 'Celular'], ['timer', 'Cronômetro'], ['desk', 'Mesa'], ['notebook', 'Caderno']] as const;
 
-Aí coloquei um cronômetro de dez minutos. Até pra parar eu inventei um jeito de me fiscalizar.
+async function request<T>(url: string, options?: RequestInit): Promise<T> {
+  const response = await fetch(url, options);
+  if (!response.ok) {
+    let message = `Falha na operação (HTTP ${response.status}).`;
+    try { message = (await response.json()).error || message; } catch { /* Resposta sem JSON. */ }
+    throw new Error(message);
+  }
+  return response.json() as Promise<T>;
+}
 
-E a cabeça já tava na terça-feira, no treino que faltava e na mensagem que eu ainda precisava mandar.
-
-O engraçado é que ninguém tinha me cobrado nada naquele momento. Eu já tinha sentado no sofá com a cobrança junto.
-
-Outro dia eu fui ver um jogo com um amigo. A gente ficou dez minutos sem falar de trabalho. Nem percebi.
-
-Quando cheguei em casa, deixei o celular longe do sofá. Fiquei ali um tempo, ouvindo o barulho da rua.
-
-Hoje eu ainda pego o celular sem pensar. Às vezes eu percebo, largo de novo e fico mais um pouco.`;
-
-const DEFAULT_SCENES: SceneItem[] = [
-  { id: 1, text: 'Eu sentei no sofá pra descansar. Em menos de um minuto, já tava me perguntando se eu não devia estar fazendo outra coisa.', shot: 'medium', action: 'tired (Saruê relaxa e cansa no sofá)', setId: 'living_room_sofa' },
-  { id: 2, text: 'Peguei o celular pra olhar a hora. Quando vi, eu tava respondendo mensagem que podia esperar até amanhã.', shot: 'close', action: 'pick_up_phone (Mão pega o celular)', setId: 'studio' },
-  { id: 3, text: 'Aí coloquei um cronômetro de dez minutos. Até pra parar eu inventei um jeito de me fiscalizar.', shot: 'close', action: 'show_prop (timer) + raise_brow', setId: 'studio' },
-  { id: 4, text: 'E a cabeça já tava na terça-feira, no treino que faltava e na mensagem que eu ainda precisava mandar.', shot: 'medium', action: 'point (notebook com três marcas)', setId: 'studio' },
-  { id: 5, text: 'O engraçado é que ninguém tinha me cobrado nada naquele momento. Eu já tinha sentado no sofá com a cobrança junto.', shot: 'medium', action: 'store_phone (deixa o celular sobre a mesa)', setId: 'studio' },
-  { id: 6, text: 'Outro dia eu fui ver um jogo com um amigo. A gente ficou dez minutos sem falar de trabalho. Nem percebi.', shot: 'wide', action: 'relax (quadra esportiva, relaxa os ombros)', setId: 'sports_court' },
-  { id: 7, text: 'Quando cheguei em casa, deixei o celular longe do sofá. Fiquei ali um tempo, ouvindo o barulho da rua.', shot: 'medium', action: 'store_phone (guarda o celular)', setId: 'living_room_sofa' },
-  { id: 8, text: 'Hoje eu ainda pego o celular sem pensar. Às vezes eu percebo, largo de novo e fico mais um pouco.', shot: 'medium', action: 'look_desk (mão vai à mesa e recua)', setId: 'studio' },
-];
+const jsonRequest = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
 
 export const App: React.FC = () => {
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [doctor, setDoctor] = useState<DoctorReport | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [script, setScript] = useState<string>(DEFAULT_SCRIPT);
-  const [selectedCharacter] = useState<string>('sarue');
-  const [scenes, setScenes] = useState<SceneItem[]>(DEFAULT_SCENES);
-  const [previewVideoUrl, setPreviewVideoUrl] = useState<string>('/media/diagnostics/episode_demo.mp4');
-  const [showDoctorModal, setShowDoctorModal] = useState<boolean>(false);
-  const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
-  const [isGenerating, setIsGenerating] = useState<boolean>(false);
-  const [statusMessage, setStatusMessage] = useState<string>('Pronto para produção.');
+  const [projects, setProjects] = useState<ProjectMeta[]>([]);
+  const [projectId, setProjectId] = useState('');
+  const [projectTitle, setProjectTitle] = useState('');
+  const [script, setScript] = useState('');
+  const [projectScript, setProjectScript] = useState('');
+  const [plan, setPlan] = useState<ScenePlan | null>(null);
+  const [savedPlan, setSavedPlan] = useState<ScenePlan | null>(null);
+  const [compiled, setCompiled] = useState(false);
+  const [videoUrl, setVideoUrl] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [showDoctor, setShowDoctor] = useState(false);
+  const [status, setStatus] = useState('Cole um roteiro ou abra um projeto para começar.');
 
-  useEffect(() => {
-    async function loadStatus() {
-      try {
-        const [healthRes, docRes] = await Promise.all([
-          fetch('/api/health'),
-          fetch('/api/doctor'),
-        ]);
-        if (healthRes.ok) setHealth(await healthRes.json());
-        if (docRes.ok) setDoctor(await docRes.json());
-      } catch (err) {
-        console.error('Falha ao conectar na API local:', err);
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadStatus();
+  const dirty = !!plan && JSON.stringify(plan) !== JSON.stringify(savedPlan);
+  const scriptChanged = !!projectId && script !== projectScript;
+  const mediaRoot = projectId ? `/media/projects/${encodeURIComponent(projectId)}` : '';
+
+  const refreshProjects = useCallback(async () => {
+    setProjects(await request<ProjectMeta[]>('/api/projects'));
   }, []);
 
-  const handleActionChange = (id: number, newAction: string) => {
-    setScenes((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, action: newAction } : s))
-    );
-  };
+  useEffect(() => {
+    Promise.all([
+      request<HealthStatus>('/api/health').then(setHealth),
+      request<DoctorReport>('/api/doctor').then(setDoctor),
+      refreshProjects(),
+    ]).catch(() => setStatus('Não foi possível conectar ao servidor local da Fábrica.'));
+  }, [refreshProjects]);
 
-  const handleGenerateProject = async () => {
-    setIsGenerating(true);
-    setStatusMessage('Criando projeto e disparando direção automática...');
+  const loadProject = async (id: string) => {
+    if (!id) return;
+    setBusy(true);
     try {
-      // 1. Criar projeto
-      const createRes = await fetch('/api/projects', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: 'Episódio - ' + new Date().toLocaleTimeString(),
-          scriptText: script,
-          characterId: selectedCharacter,
-        }),
-      });
-
-      if (!createRes.ok) throw new Error('Falha ao criar projeto na API');
-      const projectMeta = await createRes.json();
-      setCurrentProjectId(projectMeta.projectId);
-
-      // 2. Disparar geração da esteira (planejamento + voz + timelines)
-      setStatusMessage('Sintetizando voz PT-BR e compilando timelines...');
-      const genRes = await fetch(`/api/projects/${projectMeta.projectId}/generate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          planOptions: { provider: 'auto', fallbackToLocalStoryboard: true },
-        }),
-      });
-
-      if (!genRes.ok) throw new Error('Falha ao executar esteira de geração');
-      const genResult = await genRes.json();
-
-      // 3. Atualizar lista de cenas com o plano do diretor
-      if (genResult.plan && genResult.plan.scenes) {
-        const updatedScenes: SceneItem[] = genResult.plan.scenes.map((s: any, idx: number) => {
-          const firstShot = s.shots[0] || {};
-          const actionsStr = (firstShot.actions || []).map((a: any) => `${a.actionId}${a.target ? ` (${a.target})` : ''}`).join(', ');
-          return {
-            id: idx + 1,
-            text: script.slice(s.startChar, s.endChar),
-            shot: firstShot.camera || 'medium',
-            action: actionsStr || 'idle',
-            setId: firstShot.setId || 'studio',
-          };
-        });
-        setScenes(updatedScenes);
-      }
-
-      setStatusMessage(`Geração concluída! Duração calculada: ${genResult.durationSeconds?.toFixed(1) || '0'}s.`);
-      setPreviewVideoUrl('/media/diagnostics/pilot_demo.mp4');
-    } catch (err) {
-      setStatusMessage(`Erro: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setIsGenerating(false);
-    }
+      const project = await request<ProjectData>(`/api/projects/${encodeURIComponent(id)}`);
+      setProjectId(id);
+      setProjectTitle(project.meta.title);
+      setScript(project.scriptText);
+      setProjectScript(project.scriptText);
+      setPlan(project.plan ?? null);
+      setSavedPlan(project.plan ?? null);
+      setCompiled(!!project.timelines?.length);
+      setVideoUrl(project.meta.renderedPlanHash ? `/media/projects/${encodeURIComponent(id)}/output/final.mp4?t=${Date.now()}` : '');
+      setStatus(project.plan ? 'Projeto aberto. Revise os planos e salve suas alterações.' : 'Projeto sem direção visual. Crie uma nova direção pelo roteiro.');
+    } catch (error) {
+      setStatus(`Não foi possível abrir o projeto: ${String(error)}`);
+    } finally { setBusy(false); }
   };
 
-  const handleApprove = async () => {
-    if (!currentProjectId) {
-      alert('Gere ou selecione um projeto antes de aprovar a revisão.');
-      return;
-    }
+  const createDirection = async () => {
+    if (!script.trim()) { setStatus('Cole um roteiro antes de criar a direção.'); return; }
+    setBusy(true);
+    setStatus('Criando projeto e direção de cenas...');
     try {
-      setStatusMessage('Aprovando revisão para exportação final...');
-      const res = await fetch(`/api/projects/${currentProjectId}/approve`, { method: 'POST' });
-      if (res.ok) {
-        setStatusMessage('Revisão aprovada! Pronta para render final.');
-        alert('Revisão aprovada com sucesso!');
-      }
-    } catch (err) {
-      alert('Erro ao aprovar revisão: ' + String(err));
-    }
+      const created = await request<ProjectMeta>('/api/projects', jsonRequest('POST', {
+        title: `Episódio ${new Date().toLocaleString('pt-BR')}`,
+        scriptText: script,
+        characterId: 'sarue',
+      }));
+      // O projeto criado precisa continuar acessível mesmo se a direção falhar.
+      setProjectId(created.projectId);
+      setProjectTitle(created.title);
+      setProjectScript(script);
+      setPlan(null);
+      setSavedPlan(null);
+      setCompiled(false);
+      setVideoUrl('');
+      await refreshProjects();
+      const result = await request<{ plan: ScenePlan }>(`/api/projects/${created.projectId}/generate`, jsonRequest('POST', {
+        targetStep: 'plan',
+        planOptions: { provider: 'auto', fallbackToLocalStoryboard: true },
+      }));
+      setPlan(result.plan);
+      setSavedPlan(result.plan);
+      setStatus('Direção criada. Agora você pode trocar imagens, planos e ações.');
+      await refreshProjects();
+    } catch (error) {
+      setStatus(`Não foi possível criar a direção: ${String(error)}`);
+    } finally { setBusy(false); }
   };
 
-  return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      {/* Header */}
-      <header
-        style={{
-          borderBottom: '1px solid #1e293b',
-          backgroundColor: '#0f172a',
-          padding: '16px 24px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <span style={{ fontSize: 28 }}>🎬</span>
-          <div>
-            <h1 style={{ margin: 0, fontSize: 20, fontWeight: 700, letterSpacing: '-0.02em' }}>
-              Fábrica de Bermudas 2.0
-            </h1>
-            <span style={{ fontSize: 12, color: '#94a3b8' }}>
-              Estúdio Editorial de Animação 2D Vertical • Sprint 5 (Short Completo)
-            </span>
+  const updateShot = (sceneIndex: number, shotIndex: number, update: (shot: Shot) => Shot) => {
+    setPlan((previous) => previous && ({
+      ...previous,
+      scenes: previous.scenes.map((scene, i) => i !== sceneIndex ? scene : {
+        ...scene,
+        shots: scene.shots.map((shot, j) => j !== shotIndex ? shot : update(shot)),
+      }),
+    }));
+  };
+
+  const uploadImage = async (file: File | undefined, sceneIndex: number, shotIndex: number) => {
+    if (!file || !projectId) return;
+    if (file.size > 12 * 1024 * 1024) { setStatus('A imagem precisa ter até 12 MB.'); return; }
+    setBusy(true);
+    try {
+      const result = await request<{ imageAsset: string }>(`/api/projects/${encodeURIComponent(projectId)}/images`, {
+        method: 'POST', headers: { 'Content-Type': file.type }, body: file,
+      });
+      updateShot(sceneIndex, shotIndex, ({ videoAsset: _video, videoDurationFrames: _duration, ...shot }) => ({ ...shot, imageAsset: result.imageAsset }));
+      setStatus('Imagem adicionada ao plano. Salve a edição antes de renderizar.');
+    } catch (error) {
+      setStatus(`Não foi possível adicionar a imagem: ${String(error)}`);
+    } finally { setBusy(false); }
+  };
+
+  const uploadVideo = async (file: File | undefined, sceneIndex: number, shotIndex: number) => {
+    if (!file || !projectId) return;
+    if (file.size > 60 * 1024 * 1024) { setStatus('O vídeo precisa ter até 60 MB.'); return; }
+    setBusy(true);
+    try {
+      const result = await request<{ videoAsset: string; videoDurationFrames: number }>(`/api/projects/${encodeURIComponent(projectId)}/videos`, {
+        method: 'POST', headers: { 'Content-Type': 'video/mp4' }, body: file,
+      });
+      updateShot(sceneIndex, shotIndex, ({ imageAsset: _image, ...shot }) => ({ ...shot, ...result }));
+      setStatus('Vídeo adicionado ao plano. O som original fica mudo; salve a edição.');
+    } catch (error) {
+      setStatus(`Não foi possível adicionar o vídeo: ${String(error)}`);
+    } finally { setBusy(false); }
+  };
+
+  const persistPlan = async (): Promise<void> => {
+    if (!projectId || !plan) throw new Error('Crie ou abra um projeto primeiro.');
+    if (scriptChanged) throw new Error('O roteiro foi alterado. Crie uma nova direção para esse texto.');
+    await request(`/api/projects/${encodeURIComponent(projectId)}/plan`, jsonRequest('PUT', plan));
+    setSavedPlan(plan);
+    setCompiled(false);
+    setVideoUrl('');
+  };
+
+  const savePlan = async () => {
+    setBusy(true);
+    try {
+      await persistPlan();
+      setStatus('Edição salva. Renderize novamente para ver o vídeo atualizado.');
+      await refreshProjects();
+    } catch (error) { setStatus(`Não foi possível salvar: ${String(error)}`); }
+    finally { setBusy(false); }
+  };
+
+  const render = async () => {
+    if (!projectId || !plan || scriptChanged) return;
+    setBusy(true);
+    setVideoUrl('');
+    try {
+      if (dirty) {
+        setStatus('Salvando a edição...');
+        await persistPlan();
+      }
+      setStatus('Preparando voz e cenas. A voz existente será reaproveitada quando possível...');
+      await request(`/api/projects/${encodeURIComponent(projectId)}/generate`, jsonRequest('POST', {}));
+      setCompiled(true);
+      setStatus('Renderizando o vídeo localmente. Isso pode levar alguns minutos...');
+      await request(`/api/projects/${encodeURIComponent(projectId)}/render`, jsonRequest('POST', {}));
+      setVideoUrl(`${mediaRoot}/output/final.mp4?t=${Date.now()}`);
+      setStatus('Vídeo atualizado e pronto para assistir.');
+      await refreshProjects();
+    } catch (error) { setStatus(`Não foi possível concluir o vídeo: ${String(error)}`); }
+    finally { setBusy(false); }
+  };
+
+  const addShot = (sceneIndex: number) => {
+    setPlan((previous) => previous && ({ ...previous, scenes: previous.scenes.map((scene, i) => i !== sceneIndex ? scene : {
+      ...scene,
+      shots: [...scene.shots, { shotId: `shot-${Date.now()}-${Math.random().toString(16).slice(2)}`, setId: 'studio', camera: 'medium', actions: [{ actionId: 'idle' }] }],
+    }) }));
+  };
+  const removeShot = (sceneIndex: number, shotIndex: number) => {
+    setPlan((previous) => previous && ({ ...previous, scenes: previous.scenes.map((scene, i) => i !== sceneIndex ? scene : {
+      ...scene, shots: scene.shots.filter((_, j) => j !== shotIndex),
+    }) }));
+  };
+
+  return <div className="studio">
+    <header className="topbar">
+      <div><div className="eyebrow">SEU ESTÚDIO LOCAL</div><h1>Fábrica de Bermudas</h1><p>Roteiro, direção e edição em um só lugar.</p></div>
+      <button className="connection" onClick={() => setShowDoctor(!showDoctor)}>{health ? '● Servidor conectado' : '● Servidor indisponível'} · Diagnóstico</button>
+    </header>
+    {showDoctor && <div className="notice">{doctor?.summary || 'Diagnóstico indisponível.'}</div>}
+    <div className="status" role="status"><span className="status-dot" />{status}</div>
+    <main className="layout">
+      <section className="workspace">
+        <div className="card">
+          <div className="section-heading"><div><span className="step">01 / PROJETO</span><h2>Comece pelo roteiro</h2></div>
+            <select aria-label="Abrir projeto" value={projectId} onChange={(e) => void loadProject(e.target.value)} disabled={busy}>
+              <option value="">Abrir projeto salvo</option>
+              {projects.map((p) => <option key={p.projectId} value={p.projectId}>{p.title}</option>)}
+            </select>
           </div>
+          {projectId && <p className="muted">Projeto: {projectTitle}</p>}
+          <textarea aria-label="Roteiro" value={script} onChange={(e) => setScript(e.target.value)} disabled={busy} rows={7} placeholder="Cole seu roteiro aqui. Separe as cenas com uma linha em branco." />
+          <div className="card-footer"><span className="muted">Uma linha em branco separa as cenas. {scriptChanged && 'O texto mudou: crie uma nova direção.'}</span>
+            <button className="primary" disabled={busy || !script.trim()} onClick={() => void createDirection()}>Criar direção</button></div>
         </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-          {health ? (
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                backgroundColor: '#1e293b',
-                padding: '6px 12px',
-                borderRadius: 9999,
-                fontSize: 12,
-              }}
-            >
-              <span
-                style={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: '50%',
-                  backgroundColor: '#10b981',
-                  display: 'inline-block',
-                }}
-              />
-              <span style={{ color: '#94a3b8' }}>Servidor Local 127.0.0.1:3001</span>
-            </div>
-          ) : (
-            <span style={{ fontSize: 12, color: '#f59e0b' }}>● Conectando servidor...</span>
-          )}
-
-          <button
-            onClick={() => setShowDoctorModal(true)}
-            style={{
-              backgroundColor: doctor?.allRequiredOk ? '#065f46' : '#854d0e',
-              color: '#ffffff',
-              border: 'none',
-              padding: '6px 14px',
-              borderRadius: 6,
-              fontSize: 12,
-              fontWeight: 600,
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-            }}
-          >
-            <span>🩺</span>
-            <span>Doctor: {doctor?.allRequiredOk ? 'Tudo OK' : 'Verificar'}</span>
-          </button>
+        <div className="card">
+          <div className="section-heading"><div><span className="step">02 / DIREÇÃO</span><h2>Edite cada cena</h2></div><span className="badge">{plan?.scenes.length || 0} cenas</span></div>
+          {!plan ? <p className="empty">A direção aparecerá aqui. Você poderá trocar imagens, enquadramentos e ações de cada plano.</p> : <>
+            <p className="muted">Adicione planos, imagens e vídeos seus para experimentar novos formatos. Os cortes são distribuídos automaticamente ao longo da fala.</p>
+            <div className="scenes">{plan.scenes.map((scene, sceneIndex) => <article className="scene" key={scene.sceneId}>
+              <div className="scene-top"><strong>Cena {sceneIndex + 1}</strong><span>{scene.shots.length} {scene.shots.length === 1 ? 'plano' : 'planos'}</span></div>
+              <p className="scene-text">{projectScript.slice(scene.startChar, scene.endChar)}</p>
+              {scene.shots.map((shot, shotIndex) => <div className="shot" key={shot.shotId}>
+                <div className="shot-heading"><strong>Plano {shotIndex + 1}</strong>{scene.shots.length > 1 && <button className="text-button" disabled={busy} onClick={() => removeShot(sceneIndex, shotIndex)}>Remover plano</button>}</div>
+                {shot.imageAsset || shot.videoAsset ? <div className="image-row">{shot.imageAsset ? <img src={`${mediaRoot}/assets/${shot.imageAsset}`} alt={`Imagem do plano ${shotIndex + 1}`} /> : <video src={`${mediaRoot}/assets/${shot.videoAsset}`} controls muted playsInline preload="metadata" />}<div><strong>{shot.imageAsset ? 'Imagem própria' : 'Vídeo próprio'}</strong><p className="muted">{shot.imageAsset ? 'A imagem ocupa o quadro com um movimento suave.' : 'O áudio original fica mudo. Se o vídeo for curto, ele se repete até o próximo corte.'} O personagem 2D fica oculto neste plano.</p><button className="text-button" disabled={busy} onClick={() => updateShot(sceneIndex, shotIndex, ({ imageAsset: _image, videoAsset: _video, videoDurationFrames: _duration, ...rest }) => rest)}>Voltar ao personagem 2D</button></div></div>
+                : <div className="controls">
+                  <label>Enquadramento<select value={shot.camera} disabled={busy} onChange={(e) => updateShot(sceneIndex, shotIndex, (s) => ({ ...s, camera: e.target.value as Shot['camera'] }))}>{CAMERAS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+                  <label>Cenário<select value={shot.setId} disabled={busy} onChange={(e) => updateShot(sceneIndex, shotIndex, (s) => ({ ...s, setId: e.target.value }))}>{SETS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+                  <label>Ação principal<select value={shot.actions[0]?.actionId || 'idle'} disabled={busy} onChange={(e) => updateShot(sceneIndex, shotIndex, (s) => ({ ...s, actions: [{ ...(s.actions[0] || {}), actionId: e.target.value }, ...s.actions.slice(1)] }))}>{ACTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+                  <label>Objeto<select value={shot.actions[0]?.target || ''} disabled={busy} onChange={(e) => updateShot(sceneIndex, shotIndex, (s) => ({ ...s, actions: [{ ...(s.actions[0] || { actionId: 'idle' }), target: e.target.value || undefined }, ...s.actions.slice(1)] }))}>{PROPS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+                </div>}
+                <div className="upload-row">
+                  <label className="upload">{shot.imageAsset ? 'Trocar imagem' : 'Usar imagem'}<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={(e) => { void uploadImage(e.target.files?.[0], sceneIndex, shotIndex); e.target.value = ''; }} /></label>
+                  <label className="upload">{shot.videoAsset ? 'Trocar vídeo' : 'Usar vídeo MP4'}<input type="file" accept="video/mp4,.mp4" disabled={busy} onChange={(e) => { void uploadVideo(e.target.files?.[0], sceneIndex, shotIndex); e.target.value = ''; }} /></label>
+                </div>
+              </div>)}
+              <button className="secondary" disabled={busy} onClick={() => addShot(sceneIndex)}>+ Adicionar plano</button>
+            </article>)}</div>
+            <div className="card-footer"><span className="muted">{scriptChanged ? 'Roteiro alterado: crie uma nova direção.' : dirty ? 'Você tem alterações para salvar.' : 'Direção salva.'}</span><button className="secondary" disabled={busy || !dirty || scriptChanged} onClick={() => void savePlan()}>Salvar edição</button></div>
+          </>}
         </div>
-      </header>
-
-      {/* Barra de Status */}
-      <div
-        style={{
-          backgroundColor: '#1e293b',
-          borderBottom: '1px solid #334155',
-          padding: '8px 24px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          fontSize: 13,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ color: '#38bdf8' }}>Status do Estúdio:</span>
-          <span style={{ color: '#f8fafc', fontWeight: 600 }}>{statusMessage}</span>
+      </section>
+      <aside className="preview-column">
+        <div className="card preview-card"><span className="step">03 / VÍDEO</span><h2>Veja sua montagem</h2>
+          <div className="player">{videoUrl && !dirty && !scriptChanged ? <video key={videoUrl} src={videoUrl} controls playsInline /> : <div className="player-empty"><span>▶</span><p>Seu vídeo atualizado aparecerá aqui depois da renderização.</p></div>}</div>
+          <button className="primary full" disabled={busy || !plan || scriptChanged} onClick={() => void render()}>{busy ? 'Aguarde...' : 'Gerar vídeo atualizado'}</button>
+          <p className="muted">A renderização acontece no computador. Imagens são quadros estáticos com movimento de câmera; vídeos importados ficam sem o áudio original.</p>
+          <div className="downloads">{videoUrl && !dirty && !scriptChanged && <a href={videoUrl} download="episodio.mp4">Baixar vídeo</a>}{compiled && !dirty && !scriptChanged && <a href={`${mediaRoot}/subtitles.srt`} download="legendas.srt">Baixar legendas</a>}</div>
         </div>
-        {currentProjectId && (
-          <span style={{ color: '#94a3b8', fontSize: 12 }}>
-            Projeto Ativo: <code style={{ color: '#38bdf8' }}>{currentProjectId}</code>
-          </span>
-        )}
-      </div>
-
-      {/* Main Studio Layout */}
-      <main style={{ flex: 1, padding: 24, display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: 24 }}>
-        {/* Painel Esquerdo: Roteiro e Cenas */}
-        <section style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          {/* Card Entrada do Roteiro */}
-          <div
-            style={{
-              backgroundColor: '#1e293b',
-              borderRadius: 12,
-              padding: 20,
-              border: '1px solid #334155',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>
-                1. Roteiro do Episódio (Texto Aprovado)
-              </h2>
-              <span style={{ fontSize: 12, color: '#38bdf8' }}>
-                Personagem: <strong>Saruê</strong> (boné, óculos e corrente)
-              </span>
-            </div>
-
-            <textarea
-              value={script}
-              onChange={(e) => setScript(e.target.value)}
-              rows={8}
-              style={{
-                width: '100%',
-                backgroundColor: '#0f172a',
-                color: '#f8fafc',
-                border: '1px solid #334155',
-                borderRadius: 8,
-                padding: 12,
-                fontSize: 14,
-                lineHeight: 1.6,
-                resize: 'vertical',
-              }}
-              placeholder="Cole aqui seu roteiro..."
-            />
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
-              <span style={{ fontSize: 12, color: '#64748b' }}>
-                {script.split(/\n\s*\n/).filter(Boolean).length} cenas detectadas por parágrafo
-              </span>
-              <button
-                disabled={isGenerating}
-                onClick={handleGenerateProject}
-                style={{
-                  backgroundColor: isGenerating ? '#64748b' : '#2563eb',
-                  color: '#ffffff',
-                  border: 'none',
-                  padding: '10px 18px',
-                  borderRadius: 6,
-                  fontWeight: 600,
-                  fontSize: 14,
-                  cursor: isGenerating ? 'not-allowed' : 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                }}
-              >
-                <span>{isGenerating ? '⏳' : '🚀'}</span>
-                <span>{isGenerating ? 'Gerando Plano e Voz...' : 'Gerar com Direção Automática'}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Card Revisão de Cenas */}
-          <div
-            style={{
-              backgroundColor: '#1e293b',
-              borderRadius: 12,
-              padding: 20,
-              border: '1px solid #334155',
-              flex: 1,
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>
-                2. Lista de Cenas para Revisão ({scenes.length} Cenas)
-              </h3>
-              <span style={{ fontSize: 12, color: '#94a3b8' }}>
-                Revisão de atuação e enquadramento por cena
-              </span>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxHeight: 460, overflowY: 'auto' }}>
-              {scenes.map((scene) => (
-                <div
-                  key={scene.id}
-                  style={{
-                    backgroundColor: '#0f172a',
-                    border: '1px solid #334155',
-                    borderRadius: 8,
-                    padding: 12,
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                    <span style={{ fontWeight: 700, fontSize: 13, color: '#38bdf8' }}>
-                      Cena {scene.id} • Plano: {scene.shot} {scene.setId ? `• Cenário: ${scene.setId}` : ''}
-                    </span>
-                  </div>
-                  <p style={{ margin: '0 0 8px 0', fontSize: 13, color: '#e2e8f0', fontStyle: 'italic' }}>
-                    "{scene.text}"
-                  </p>
-                  <div>
-                    <label style={{ fontSize: 11, color: '#94a3b8', display: 'block', marginBottom: 2 }}>
-                      Ação visual programada:
-                    </label>
-                    <input
-                      type="text"
-                      value={scene.action}
-                      onChange={(e) => handleActionChange(scene.id, e.target.value)}
-                      style={{
-                        width: '100%',
-                        backgroundColor: '#1e293b',
-                        border: '1px solid #475569',
-                        color: '#f8fafc',
-                        padding: '6px 10px',
-                        borderRadius: 4,
-                        fontSize: 12,
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* Painel Direito: Prévia e Exportação */}
-        <section style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          {/* Card Prévia do Vídeo */}
-          <div
-            style={{
-              backgroundColor: '#1e293b',
-              borderRadius: 12,
-              padding: 20,
-              border: '1px solid #334155',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-            }}
-          >
-            <div style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>
-                3. Prévia de Vídeo (Vertical 9:16)
-              </h3>
-              <span style={{ fontSize: 12, color: '#10b981', fontWeight: 600 }}>
-                ● 24 FPS • Remotion
-              </span>
-            </div>
-
-            <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-              <button
-                onClick={() => setPreviewVideoUrl('/media/diagnostics/episode_demo.mp4')}
-                style={{
-                  backgroundColor: previewVideoUrl.includes('episode_demo') ? '#2563eb' : '#334155',
-                  color: '#ffffff',
-                  border: 'none',
-                  padding: '6px 12px',
-                  borderRadius: 6,
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                🎬 Episódio Completo (60-90s)
-              </button>
-              <button
-                onClick={() => setPreviewVideoUrl('/media/diagnostics/pilot_demo.mp4')}
-                style={{
-                  backgroundColor: previewVideoUrl.includes('pilot_demo') ? '#2563eb' : '#334155',
-                  color: '#ffffff',
-                  border: 'none',
-                  padding: '6px 12px',
-                  borderRadius: 6,
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                🦝 Piloto do Saruê (10s)
-              </button>
-              <button
-                onClick={() => setPreviewVideoUrl('/media/diagnostics/diagnostic_card.mp4')}
-                style={{
-                  backgroundColor: previewVideoUrl.includes('diagnostic_card') ? '#2563eb' : '#334155',
-                  color: '#ffffff',
-                  border: 'none',
-                  padding: '6px 12px',
-                  borderRadius: 6,
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                🩺 Diagnóstico (2s)
-              </button>
-            </div>
-
-            {/* Container do Player 9:16 */}
-            <div
-              style={{
-                width: 270,
-                height: 480,
-                backgroundColor: '#000000',
-                borderRadius: 16,
-                overflow: 'hidden',
-                boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.7)',
-                border: '2px solid #334155',
-                position: 'relative',
-              }}
-            >
-              <video
-                key={previewVideoUrl}
-                src={previewVideoUrl}
-                controls
-                loop
-                autoPlay
-                muted
-                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-              />
-            </div>
-
-            <div style={{ marginTop: 16, textAlign: 'center' }}>
-              <div style={{ fontSize: 13, color: '#94a3b8' }}>
-                {previewVideoUrl.includes('episode_demo')
-                  ? 'Episódio Completo do Saruê - Sprint 5 (720×1280 a 24 fps)'
-                  : previewVideoUrl.includes('pilot_demo')
-                  ? 'Piloto do Saruê - Sprint 3/4 (Voz Neural Piper e Boca Sincronizada)'
-                  : 'Cartão de Diagnóstico - Sprint 1 (2.0s / 48 quadros a 24 fps)'}
-              </div>
-              <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>
-                Inspeção ffprobe: 720×1280 • H.264 • Sem GPU
-              </div>
-            </div>
-          </div>
-
-          {/* Card Exportação */}
-          <div
-            style={{
-              backgroundColor: '#1e293b',
-              borderRadius: 12,
-              padding: 20,
-              border: '1px solid #334155',
-            }}
-          >
-            <h3 style={{ margin: '0 0 12px 0', fontSize: 16, fontWeight: 700 }}>
-              4. Exportação do Episódio (Sprint 5)
-            </h3>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
-              <div style={{ backgroundColor: '#0f172a', padding: 12, borderRadius: 8, fontSize: 13 }}>
-                <span style={{ color: '#94a3b8' }}>Resolução Final:</span>
-                <div style={{ fontWeight: 600, color: '#f8fafc' }}>720 × 1280 (24 fps)</div>
-              </div>
-              <div style={{ backgroundColor: '#0f172a', padding: 12, borderRadius: 8, fontSize: 13 }}>
-                <span style={{ color: '#94a3b8' }}>Áudio & Codec:</span>
-                <div style={{ fontWeight: 600, color: '#f8fafc' }}>H.264 + AAC Estéreo</div>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <button
-                onClick={handleApprove}
-                style={{
-                  backgroundColor: '#059669',
-                  color: '#ffffff',
-                  border: 'none',
-                  padding: '12px',
-                  borderRadius: 8,
-                  fontWeight: 700,
-                  fontSize: 14,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                  gap: 8,
-                }}
-              >
-                <span>✓</span>
-                <span>Aprovar Revisão & Marcar para Exportação</span>
-              </button>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <a
-                  href={previewVideoUrl}
-                  download="episodio_sarue.mp4"
-                  style={{
-                    backgroundColor: '#1e293b',
-                    color: '#38bdf8',
-                    border: '1px solid #0284c7',
-                    padding: '10px',
-                    borderRadius: 8,
-                    fontWeight: 600,
-                    fontSize: 13,
-                    textAlign: 'center',
-                    textDecoration: 'none',
-                    display: 'block',
-                  }}
-                >
-                  📥 Baixar MP4
-                </a>
-                <a
-                  href="/media/diagnostics/episode_demo.srt"
-                  download="episodio_sarue.srt"
-                  style={{
-                    backgroundColor: '#1e293b',
-                    color: '#a78bfa',
-                    border: '1px solid #7c3aed',
-                    padding: '10px',
-                    borderRadius: 8,
-                    fontWeight: 600,
-                    fontSize: 13,
-                    textAlign: 'center',
-                    textDecoration: 'none',
-                    display: 'block',
-                  }}
-                >
-                  📄 Baixar Legendas (SRT)
-                </a>
-              </div>
-            </div>
-          </div>
-        </section>
-      </main>
-
-      {/* Modal Doctor */}
-      {showDoctorModal && doctor && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.75)',
-            backdropFilter: 'blur(4px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-          }}
-        >
-          <div
-            style={{
-              backgroundColor: '#1e293b',
-              border: '1px solid #334155',
-              borderRadius: 16,
-              width: '90%',
-              maxWidth: 600,
-              maxHeight: '85vh',
-              overflowY: 'auto',
-              padding: 24,
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>
-                Diagnóstico do Ambiente (Doctor)
-              </h3>
-              <button
-                onClick={() => setShowDoctorModal(false)}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: '#94a3b8',
-                  fontSize: 20,
-                  cursor: 'pointer',
-                }}
-              >
-                ✕
-              </button>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ backgroundColor: '#0f172a', padding: 12, borderRadius: 8 }}>
-                <div style={{ fontWeight: 600, fontSize: 13, color: '#f8fafc', marginBottom: 4 }}>
-                  Configuração Legada (config.toml):
-                </div>
-                <div style={{ fontSize: 12, color: '#94a3b8' }}>
-                  Origem: <strong>{doctor.legacyConfig.source}</strong> • Diretor: {doctor.legacyConfig.directorProvider || 'local_mock'}
-                </div>
-                <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
-                  Status: {doctor.legacyConfig.message}
-                </div>
-              </div>
-
-              <div style={{ backgroundColor: '#0f172a', padding: 12, borderRadius: 8 }}>
-                <div style={{ fontWeight: 600, fontSize: 13, color: '#f8fafc', marginBottom: 4 }}>
-                  Ferramentas do Sistema:
-                </div>
-                <div style={{ fontSize: 12, color: doctor.node.installed ? '#10b981' : '#ef4444' }}>
-                  ● Node.js: {doctor.node.version || 'Não encontrado'}
-                </div>
-                <div style={{ fontSize: 12, color: doctor.ffmpeg.installed ? '#10b981' : '#ef4444' }}>
-                  ● FFmpeg: {doctor.ffmpeg.installed ? 'Instalado' : 'Não encontrado'}
-                </div>
-                <div style={{ fontSize: 12, color: doctor.ffprobe.installed ? '#10b981' : '#ef4444' }}>
-                  ● ffprobe: {doctor.ffprobe.installed ? 'Instalado' : 'Não encontrado'}
-                </div>
-                <div style={{ fontSize: 12, color: doctor.browser.installed ? '#10b981' : '#ef4444' }}>
-                  ● Navegador de Render: {doctor.browser.path || 'Não encontrado'}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+      </aside>
+    </main>
+  </div>;
 };
 
 export default App;

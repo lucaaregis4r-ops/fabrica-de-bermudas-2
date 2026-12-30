@@ -8,6 +8,7 @@ import type {
   ActionCue,
 } from '../shared/contracts.js';
 import { measureAudioDurationMs } from './voice.js';
+import { shotWindow } from '../shared/shot-timing.js';
 
 /**
  * Converte milissegundos para o formato de tempo SRT (HH:MM:SS,mmm)
@@ -87,9 +88,10 @@ export function compileTimeline(
 
   // 2. Mapeia âncoras de texto dos planos e ações para quadros exatos
   const actions: ActionCue[] = [];
-  for (const shot of plan.shots) {
+  for (const [index, shot] of plan.shots.entries()) {
+    const window = shotWindow(index, plan.shots.length, frameCount);
     for (const action of shot.actions) {
-      let startFrame = 0;
+      let startFrame = window.start + (action.startFrame ?? 0);
       let durationFrames = action.durationFrames ?? 72;
 
       if (action.anchorText) {
@@ -102,12 +104,16 @@ export function compileTimeline(
         }
       }
 
+      // Uma ação pertence ao plano em que foi definida.
+      startFrame = Math.max(window.start, Math.min(window.end - 1, startFrame));
+      if (window.end <= window.start) continue;
+
       actions.push({
         actionId: action.actionId,
         target: action.target,
         anchorText: action.anchorText,
         startFrame,
-        durationFrames: Math.min(durationFrames, frameCount - startFrame),
+        durationFrames: Math.min(durationFrames, window.end - startFrame),
       });
     }
   }

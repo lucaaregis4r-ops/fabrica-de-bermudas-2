@@ -78,6 +78,7 @@ export interface RenderOptions {
   inputProps?: Record<string, unknown>;
   concurrency?: number;
   browserExecutable?: string;
+  publicDir?: string;
 }
 
 /**
@@ -89,7 +90,9 @@ export async function renderVideo(options: RenderOptions = {}): Promise<VideoIns
     outputPath = path.join(process.cwd(), 'storage', 'diagnostics', 'diagnostic_card.mp4'),
     inputProps = {},
     concurrency = 1,
-    browserExecutable = fs.existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : undefined,
+    browserExecutable = process.env.REMOTION_BROWSER_EXECUTABLE ||
+      ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((candidate) => fs.existsSync(candidate)),
+    publicDir,
   } = options;
 
   const outputDir = path.dirname(outputPath);
@@ -102,6 +105,7 @@ export async function renderVideo(options: RenderOptions = {}): Promise<VideoIns
   // 1. Bundle Remotion
   const bundled = await bundle({
     entryPoint,
+    ...(publicDir ? { publicDir } : {}),
     webpackOverride: (config) => config,
   });
 
