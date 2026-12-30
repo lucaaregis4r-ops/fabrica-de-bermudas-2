@@ -9,6 +9,7 @@ import {
   getProject,
   listProjects,
   updateProjectPlan,
+  saveProjectImage,
   approveProjectRevision,
   executeProjectJob,
   renderProjectVideo,
@@ -95,6 +96,19 @@ export function createApp() {
     try {
       updateProjectPlan(req.params.id, req.body);
       res.json({ status: 'ok', message: 'Plano de cena atualizado com sucesso.' });
+    } catch (err) {
+      res.status(400).json({ error: String(err) });
+    }
+  });
+
+  // Imagens próprias são guardadas localmente e usadas como quadros de cena.
+  app.post('/api/projects/:id/images', express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '12mb' }), (req, res) => {
+    try {
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        return res.status(400).json({ error: 'Envie uma imagem PNG, JPEG ou WebP.' });
+      }
+      const imageAsset = saveProjectImage(req.params.id, req.body, req.headers['content-type'] || '');
+      res.status(201).json({ imageAsset });
     } catch (err) {
       res.status(400).json({ error: String(err) });
     }

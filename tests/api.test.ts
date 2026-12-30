@@ -125,12 +125,63 @@ describe('API REST do Estúdio Fábrica de Bermudas (Sprint 5)', () => {
     });
     expect(updateRes.status).toBe(200);
 
-    // 3. Aprovar revisão
+    // 3. Uma edição visual precisa ser compilada antes da aprovação.
+    const prematureApprove = await fetch(`${baseUrl}/api/projects/${meta.projectId}/approve`, { method: 'POST' });
+    expect(prematureApprove.status).toBe(400);
+    const generateRes = await fetch(`${baseUrl}/api/projects/${meta.projectId}/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ voiceProfile: { voiceKey: 'mock-api', provider: 'mock' } }),
+    });
+    expect(generateRes.status).toBe(200);
+
+    // 4. Aprovar revisão compilada
     const approveRes = await fetch(`${baseUrl}/api/projects/${meta.projectId}/approve`, {
       method: 'POST',
     });
     expect(approveRes.status).toBe(200);
     const approvedMeta = await approveRes.json();
     expect(approvedMeta.status).toBe('completed');
+  });
+
+  it('guarda imagem no projeto e aceita apenas imagens locais válidas', async () => {
+    const createRes = await fetch(`${baseUrl}/api/projects`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Imagem de teste', scriptText: 'Uma cena.' }),
+    });
+    const meta = await createRes.json();
+    createdProjectIds.push(meta.projectId);
+    const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+XwvoAAAAASUVORK5CYII=', 'base64');
+    const upload = await fetch(`${baseUrl}/api/projects/${meta.projectId}/images`, {
+      method: 'POST', headers: { 'Content-Type': 'image/png' }, body: image,
+    });
+    expect(upload.status).toBe(201);
+    const { imageAsset } = await upload.json();
+    expect(imageAsset).toMatch(/^[a-f0-9]{64}\.png$/);
+    const stored = await fetch(`${baseUrl}/media/projects/${meta.projectId}/assets/${imageAsset}`);
+    expect(stored.status).toBe(200);
+    const plan = {
+      schemaVersion: '1.0', scriptRevisionId: meta.currentRevisionId, rigVersion: '1.0.0',
+      scenes: [{ sceneId: 'scene-1', startChar: 0, endChar: 9, shots: [
+        { shotId: 'shot-1', setId: 'studio', camera: 'close', actions: [{ actionId: 'idle' }], imageAsset },
+      ] }],
+    };
+    const save = await fetch(`${baseUrl}/api/projects/${meta.projectId}/plan`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(plan),
+    });
+    expect(save.status).toBe(200);
+    const retrieved = await (await fetch(`${baseUrl}/api/projects/${meta.projectId}`)).json();
+    expect(retrieved.plan.scenes[0].shots[0].imageAsset).toBe(imageAsset);
+    const missingImagePlan = structuredClone(plan);
+    missingImagePlan.scenes[0].shots[0].imageAsset = 'a'.repeat(64) + '.png';
+    const missing = await fetch(`${baseUrl}/api/projects/${meta.projectId}/plan`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(missingImagePlan),
+    });
+    expect(missing.status).toBe(400);
+    const invalid = await fetch(`${baseUrl}/api/projects/${meta.projectId}/images`, {
+      method: 'POST', headers: { 'Content-Type': 'image/png' }, body: 'não é uma imagem',
+    });
+    expect(invalid.status).toBe(400);
   });
 });
